@@ -162,5 +162,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       yield* bridge.stream(entry.accountId, { ...options, ...(reasoningEffort && {reasoningEffort}), messages, provider: entry.upstream, model: entry.original })
     }
   }()
-  return { adapter, read, available, close() { disposed = true; cache = undefined; return bridge?.close() } }
+  return { adapter, read, available, epoch:()=>bridge?.status().epoch,
+    cachedRoute:key=>available() && epoch===bridge.status().epoch ? cache?.routes.get(key) : undefined,
+    close() { disposed = true; cache = undefined; return bridge?.close() } }
 }

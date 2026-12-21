@@ -43,6 +43,12 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
           return json({ error: 'reload' }, 403)
         }
         const body = await request.json().catch(() => null)
+        if (body?.action==='autoAgents' || body?.action==='ticket') {
+          try {
+            if (body.action==='autoAgents') return json({autoAgents:await agents.routing.setEnabled(body.enabled)})
+            return json({ticket:await agents.routing.issue(body,request.signal)})
+          } catch { return json({error:'agentsFailed'},409) }
+        }
         if (body?.action==='agents') {
           try { return json({agentPolicy:await agents.save(body.agentPolicy,request.signal)}) }
           catch { return json({error:'agentsFailed'},409) }
@@ -78,7 +84,8 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
       }
       const { state, ip, url, message, active, queued, limit } = bridge?.status() ?? { state: 'disabled' }
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
-        message, active, queued, limit, agentPolicy:agents?.get()??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
+        message, active, queued, limit, agentPolicy:agents?.get()??null, autoAgents:agents?.routing?.enabled()??false,
+        ticket:agents?.routing?.ticket(query.get('sessionId'))??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
   }
 }

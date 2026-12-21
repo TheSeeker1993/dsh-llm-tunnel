@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { childKey, provider } from './adapter.js'
+import { chatRouting } from './routing.js'
 
 const empty=()=>({defaultModel:null,allowed:[]})
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -114,5 +115,6 @@ export async function installAgentPreferences(ctx,remote) {
   const {z}=await ctx.loader.import('zod')
   const db=await ctx.storageDomain.open(defineDomain({name:'llm_remote_agents',version:1,tables:{preferences:domainTable(z.string())}}))
   ctx.effect(()=>()=>db.close(),'LLM remote: subagent choices')
-  return agentPreferences(ctx,db.table('preferences'),remote)
+  const table=db.table('preferences')
+  return {...agentPreferences(ctx,table,remote),routing:chatRouting(ctx,table,remote)}
 }

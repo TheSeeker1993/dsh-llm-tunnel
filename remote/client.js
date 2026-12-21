@@ -61,13 +61,21 @@ window.__ModuleLoader__.load({
         warning: 'Локальные модели работают напрямую с этого компьютера. Удалённые — только через шлюз, без автоматического переключения.',
         notice: 'Шлюз получает историю, результаты инструментов, код и изображения. Начиная с версии 1.2.1 шлюз очищает временные копии изображений после запроса. Для других файлов передаётся путь к копии для домашних инструментов.',
         running: 'Запросы', queued: 'В очереди', capacity: 'Лимит одновременных запросов',
-        agents: 'Субагенты', agentsHint: 'Во всех чатах новые независимые субагенты (subagent) будут использовать эту модель, если ведущий не указал другую. Не меняет основной чат, уже запущенных агентов и ответвления (fork).',
+        agents: 'Субагенты', agentsHint: 'Общий выбор для новых независимых субагентов, если ведущий не указал модель. Не меняет основной чат, уже запущенных агентов и ответвления (fork).',
+        autoAgents: 'Аккаунт текущего чата', autoHint: 'В удалённом ChatGPT новые независимые субагенты остаются на аккаунте чата даже при исчерпании квоты. Ведущий выбирает доступный уровень Sol (low, medium, high, xhigh) или Astra high для диагностики. Persistent автоматически не включается.',
+        manualAgents: 'Общие настройки DSH', autoScope: 'Общие настройки действуют в локальных чатах и у других провайдеров. В удалённом ChatGPT они не меняют аккаунт. Ограничения DSH сохраняются.',
+        manualHint: 'Автовыбор выключен. Общие правила DSH действуют во всех чатах и могут направить субагента на другой аккаунт.',
+        autoOff: 'Выключить режим «Аккаунт текущего чата» для всех удалённых чатов ChatGPT? Общие настройки DSH смогут выбирать другой аккаунт.',
+        ticketWhere: 'Для разового выбора или отмены откройте в чате меню моделей → Удалённые модели → Следующий субагент.',
+        ticketTitle: 'Следующий субагент', ticketAction: 'Назначить один раз', ticketActive: 'Назначено до', ticketCancel: 'Отменить назначение',
+        ticketHint: 'На следующую попытку запуска subagent в этом чате, даже при ошибке. Действует 2 минуты. При параллельном запуске заменит выбор ведущего только для первого вызова. Не для fork или workflow. Если в DSH включён список разрешённых моделей, пара должна быть в нём.',
+        ticketConfirm: 'Подтвердить разовое назначение?', ticketError: 'Не удалось подтвердить операцию. Проверьте текущее назначение и разрешения DSH.',
         agentDefault: 'По умолчанию', agentAccount: 'Удалённый аккаунт', agentModel: 'Модель и контекст', agentEffort: 'Как у модели',
         agentNone: 'Не задано в туннеле', agentSave: 'Сохранить по умолчанию', agentOff: 'Убрать выбор по умолчанию',
         agentAllowed: 'Явный выбор ведущим агентом', agentAllow: 'Разрешить ведущему', agentRemove: 'Убрать',
         agentExplain: 'Добавление пары включит явный выбор во всех чатах. Ведущий сможет выбирать только разрешённые в DSH пары «аккаунт + модель» и любые их уровни рассуждений, в том числе с повышенным расходом.',
         agentLimit: 'Достигнут лимит в 64 пары. Сначала уберите ненужную пару.', agentDuplicate: 'Уже разрешено',
-        agentClear: 'Отключить настройки субагентов туннеля', agentConfirm: 'Убрать модель по умолчанию и все разрешения субагентов, заданные в туннеле?',
+        agentClear: 'Сбросить ручные настройки туннеля', agentConfirm: 'Убрать модель по умолчанию и все разрешения субагентов, заданные в туннеле?',
         agentsConflict: 'Настройки субагентов в DSH изменились. Обновите страницу и проверьте выбор.',
         agentsFailed: 'Сохранение не подтверждено. Обновите настройки и проверьте доступность выбранной модели.',
         agentsOffline: 'Для выбора модели подключите шлюз. Отключить настройки туннеля можно без подключения.',
@@ -102,13 +110,21 @@ window.__ModuleLoader__.load({
         warning: 'Local models connect directly. Remote models use only the gateway, without automatic fallback.',
         notice: 'The gateway receives history, tool results, code and images. Gateway 1.2.1 and later clean up temporary images after the request. Other files share a read-only path for home tools.',
         running: 'Requests', queued: 'Queued', capacity: 'Concurrent request limit',
-        agents: 'Subagents', agentsHint: 'In all chats, new independent subagents use this model unless the lead specifies another. Does not change the main chat, existing agents or forks.',
+        agents: 'Subagents', agentsHint: 'Shared default for new independent subagents unless the lead specifies a model. Does not change the main chat, existing agents or forks.',
+        autoAgents: 'Use the current chat account', autoHint: 'New independent subagents in remote ChatGPT stay on the chat account even when quota runs out. The lead chooses an available Sol effort (low, medium, high, xhigh) or Astra high for diagnostics. Persistent is never automatic.',
+        manualAgents: 'Shared DSH settings', autoScope: 'Shared settings apply to local chats and other providers. They do not switch remote ChatGPT accounts. DSH restrictions still apply.',
+        manualHint: 'Automatic selection is off. Shared DSH rules apply to all chats and may use a different account.',
+        autoOff: 'Disable chat account inheritance for all remote ChatGPT chats? Shared DSH settings may use a different account.',
+        ticketWhere: 'To assign or cancel a one-time choice, open the chat model menu → Remote models → Next subagent.',
+        ticketTitle: 'Next subagent', ticketAction: 'Assign once', ticketActive: 'Assigned until', ticketCancel: 'Cancel assignment',
+        ticketHint: 'For the next subagent launch attempt in this chat, even if it fails. Valid for 2 minutes. Overrides the lead’s choice only for the first parallel call (not fork or workflow). If the DSH allowlist is enabled, the pair must be on it.',
+        ticketConfirm: 'Confirm one-time assignment?', ticketError: 'Could not confirm the change. Check the current assignment and DSH permissions.',
         agentDefault: 'Default', agentAccount: 'Remote account', agentModel: 'Model and context', agentEffort: 'Model default',
         agentNone: 'Not set by the tunnel', agentSave: 'Save as default', agentOff: 'Remove default',
         agentAllowed: 'Explicit choices for the lead agent', agentAllow: 'Allow for lead', agentRemove: 'Remove',
         agentExplain: 'Adding a pair enables explicit selection in all chats. The lead can choose only account and model pairs allowed in DSH, with any of their supported reasoning efforts, including high-cost modes.',
         agentLimit: '64 pairs allowed. Remove one before adding another.', agentDuplicate: 'Already allowed',
-        agentClear: 'Disable tunnel subagent settings', agentConfirm: 'Remove the default model and all subagent permissions set by the tunnel?',
+        agentClear: 'Reset manual tunnel settings', agentConfirm: 'Remove the default model and all subagent permissions set by the tunnel?',
         agentsConflict: 'DSH subagent settings have changed. Reload the page and review the selection.',
         agentsFailed: 'Save not confirmed. Refresh settings and verify the selected model is available.',
         agentsOffline: 'Connect the gateway to choose a model. Tunnel settings can be disabled while offline.',
@@ -143,13 +159,21 @@ window.__ModuleLoader__.load({
         warning: '本地模型直接连接。远程模型只能通过网关访问，不自动切换。',
         notice: '网关接收历史、工具结果、代码和图片。网关 1.2.1 及以上版本会在请求结束后清理临时图片。其他文件仅提供供本地工具使用的只读路径。',
         running: '运行中的请求', queued: '排队中', capacity: '并发请求上限',
-        agents: '子智能体', agentsHint: '适用于所有会话中新建的独立子智能体（subagent），除非主智能体另行指定。不更改主会话、已启动的智能体或分支（fork）。',
+        agents: '子智能体', agentsHint: '新建独立子智能体的通用默认模型，除非主智能体另行指定。不更改主会话、已启动的智能体或分支（fork）。',
+        autoAgents: '使用当前会话的账号', autoHint: '远程 ChatGPT 的新独立子智能体会使用当前会话的账号，即使额度耗尽也不自动切换。主智能体根据可用性选择 Sol（low、medium、high、xhigh）或用 Astra high 进行诊断。不自动启用 Persistent。',
+        manualAgents: 'DSH 通用设置', autoScope: '通用设置适用于本地会话和其他提供商，不会切换远程 ChatGPT 的账号。DSH 限制仍然有效。',
+        manualHint: '已关闭自动选择。所有会话都遵循 DSH 通用规则，可能使用其他账号。',
+        autoOff: '要为所有远程 ChatGPT 会话关闭账号继承吗？DSH 通用设置可能会使用其他账号。',
+        ticketWhere: '如需指定或取消一次性选择，请打开会话模型菜单 → 远程模型 → 下一个子智能体。',
+        ticketTitle: '下一个子智能体', ticketAction: '指定一次', ticketActive: '有效至', ticketCancel: '取消指定',
+        ticketHint: '仅用于当前会话中下一次尝试启动 subagent，即使失败也会消耗。有效期 2 分钟。并行启动时仅覆盖首次调用的模型选择（不含 fork 和 workflow）。如果已开启 DSH 允许列表，则账号和模型必须在列表中。',
+        ticketConfirm: '确认本次指定吗？', ticketError: '无法确认更改。请检查当前指定和 DSH 权限。',
         agentDefault: '默认模型', agentAccount: '远程账号', agentModel: '模型和上下文', agentEffort: '模型默认值',
         agentNone: '隧道未设置', agentSave: '保存为默认模型', agentOff: '移除默认模型',
         agentAllowed: '允许主智能体显式选择', agentAllow: '允许主智能体选择', agentRemove: '移除',
         agentExplain: '添加组合会在所有会话中启用显式选择。主智能体只能选择 DSH 允许的账号和模型组合，可使用任意受支持的推理强度，包括高消耗模式。',
         agentLimit: '最多允许 64 个组合，请先移除一个。', agentDuplicate: '已允许',
-        agentClear: '停用隧道子智能体设置', agentConfirm: '移除隧道设置的默认模型和所有子智能体授权？',
+        agentClear: '重置隧道手动设置', agentConfirm: '移除隧道设置的默认模型和所有子智能体授权？',
         agentsConflict: 'DSH 子智能体设置已更改。请重新加载页面并检查选择。',
         agentsFailed: '未确认保存。请刷新设置并检查所选模型是否可用。',
         agentsOffline: '连接网关后可选择模型。离线时仍可停用隧道设置。',
@@ -199,22 +223,25 @@ window.__ModuleLoader__.load({
 
     // Closed pickers request only status, retaining the last quota snapshot for
     // the same connection. Never keep a catalog after switching gateways.
-    function useSnapshot(open, settings, watch = false) {
+    function useSnapshot(open, settings, watch = false, sessionId) {
       const [data, setData] = useState(null), [revision, refresh] = React.useReducer(n => n + 1, 0)
       const [loading, setLoading] = useState(true)
       const catalogSeen = useRef(null)
       useEffect(() => {
         const controller = new AbortController()
-        let timer, nextCatalog=0
+        let timer, nextCatalog=0, hasTicket=false
+        const scoped=query=>sessionId ? `${query}${query?'&':'?'}sessionId=${encodeURIComponent(sessionId)}` : query
         async function poll(first) {
           if (first) setLoading(true)
           try {
             // Poll counters independently of the more expensive account catalog.
             const withCatalog=open && Date.now()>=nextCatalog
-            let result = await request(withCatalog ? '?accounts' + (first ? '&refresh' : '') : '', controller.signal)
+            const query = withCatalog ? '?accounts' + (first ? '&refresh' : '') : ''
+            let result = await request(scoped(query), controller.signal)
             if (!settings && !withCatalog && watch && result.state === 'connected' && catalogSeen.current !== result.nonce) {
-              result = await request('?accounts', controller.signal)
+              result = await request(scoped('?accounts'), controller.signal)
             }
+            hasTicket=!!result.ticket
             if (!controller.signal.aborted && (result.accounts || result.catalogError || result.state !== 'connected')) {
               const connected=result.state==='connected'
               catalogSeen.current=connected ? result.nonce : null
@@ -227,22 +254,18 @@ window.__ModuleLoader__.load({
           } finally {
             if (!controller.signal.aborted) {
               setLoading(false)
-              if (settings || open || watch) timer = setTimeout(poll, settings || open ? 3000 : 10000)
+              if (settings || open || watch) timer = setTimeout(poll, settings || open || hasTicket ? 3000 : 10000)
             }
           }
         }
         void poll(true)
         return () => { controller.abort(); clearTimeout(timer) }
-      }, [open, settings, watch, revision])
-      function savedDefault(defaultModel) {
-        setData(old => old && old.nonce === data?.nonce ? {...old,defaultModel} : old)
+      }, [open, settings, watch, revision, sessionId])
+      function savedPatch(patch) {
+        setData(old => old && old.nonce === data?.nonce ? {...old,...patch} : old)
         refresh()
       }
-      function savedAgents(agentPolicy) {
-        setData(old => old && old.nonce === data?.nonce ? {...old,agentPolicy} : old)
-        refresh()
-      }
-      return { data, loading, refresh, savedDefault, savedAgents }
+      return { data, loading, refresh, savedPatch, savedDefault:defaultModel=>savedPatch({defaultModel}), savedAgents:agentPolicy=>savedPatch({agentPolicy}) }
     }
 
     function Activity({ data, t }) {
@@ -254,7 +277,41 @@ window.__ModuleLoader__.load({
 
     const agentModelLabel = m => [display(m),size(m) ? `${size(m)}k` : ''].filter(Boolean).join(' · ')
     const agentAccountLabel = a => `${a.label} · ${a.provider}`
-    function AgentSettings({ t, data, busy, onSaved, onRefresh, setBusy }) {
+    function agentSelect(label,value,change,options,disabled,placeholder,optional=false) {
+      return h('label',{style:{...stack,gap:4}},label,h('select',{value,disabled,style:{...field,minWidth:0,width:'100%'},onChange:e=>change(e.target.value)},
+        h('option',{value:'',disabled:!optional},placeholder), options.map(([key,text])=>h('option',{key,value:key},text))))
+    }
+    function AgentSettings(props) {
+      const {t,data,busy,setBusy,onRefresh,savedPatch}=props
+      const {autoAgents,nonce}=data
+      const [feedback,notify]=useState(''), [expanded,expand]=useState(false)
+      const writing=useRef(null)
+      useEffect(()=>()=>{writing.current?.abort()},[])
+      async function change(enabled) {
+        if (busy || writing.current || !nonce || (!enabled && !window.confirm(t('autoOff')))) return
+        const c=writing.current=new AbortController()
+        setBusy(true); notify('')
+        try {
+          const result=await request('',c.signal,{action:'autoAgents',enabled},nonce)
+          if (c.signal.aborted) return
+          if (result.autoAgents!==enabled) throw Error()
+          savedPatch({autoAgents:enabled}); notify('saved'); expand(false)
+        } catch { if(!c.signal.aborted){ notify('agentsFailed'); onRefresh() } }
+        finally { writing.current=null; setBusy(false) }
+      }
+      const manual=data.agentPolicy ? h(ManualAgentSettings,props) : h('div',{style:muted},t('agentsUnavailable'))
+      return h('section',{style:{...stack,borderTop:border,paddingTop:14},'aria-label':t('agents')},
+        h('h3',{style:{fontSize:15,margin:0}},t('agents')),
+        typeof autoAgents==='boolean' && h(React.Fragment,null,
+          h('label',{style:row},h('input',{type:'checkbox',role:'switch',checked:autoAgents,disabled:busy||!nonce,onChange:e=>change(e.target.checked)}),h('strong',null,t('autoAgents'))),
+          h('div',{style:muted},t(autoAgents?'autoHint':'manualHint')),
+          autoAgents && h('div',null,t('ticketWhere')),
+          feedback==='saved' ? h('span',{role:'status'},t('saved')) : feedback && alert(t(feedback))),
+        autoAgents ? h('details',{onToggle:e=>expand(e.currentTarget.open)},
+          h('summary',{style:{cursor:'pointer',paddingBlock:4}},t('manualAgents')),
+          expanded && h('div',{style:stack},h('span',{style:muted},t('autoScope')),manual)) : manual)
+    }
+    function ManualAgentSettings({ t, data, busy, onSaved, onRefresh, setBusy }) {
       const { nonce, agentPolicy:policy } = data
       const online = data.state === 'connected'
       const [catalog,setCatalog] = useState(null), [revision,reload] = React.useReducer(n=>n+1,0)
@@ -316,14 +373,12 @@ window.__ModuleLoader__.load({
         finally { writing.current=null; if(!c.signal.aborted) setSaving(false); setBusy(false) }
       }
       function fieldSelect(label,value,change,options,disabled,placeholder,optional=false) {
-        return h('label',{style:{...stack,gap:4}},t(label),h('select',{value,disabled:locked || disabled,style:{...field,minWidth:0,width:'100%'},onChange:e=>change(e.target.value)},
-          h('option',{value:'',disabled:!optional},placeholder), options.map(([key,text])=>h('option',{key,value:key},text))))
+        return agentSelect(t(label),value,change,options,locked||disabled,placeholder,optional)
       }
       const line={...row,justifyContent:'space-between'}, item={flex:'1 1 200px',minWidth:0}
       const refresh=()=>{notify('');reload();onRefresh()}
-      return h('section',{style:{...stack,borderTop:border,paddingTop:14},'aria-label':t('agents')},
-        h('div',{style:line},h('h3',{style:{fontSize:15,margin:0}},t('agents')),button(t('refresh'),refresh,blocked||loading)),
-        h('div',{style:muted},t('agentsHint')),
+      return h('div',{style:stack},
+        h('div',{style:line},h('span',{style:{...muted,...item}},t('agentsHint')),button(t('refresh'),refresh,blocked||loading)),
         policy.conflict && alert(t('agentsConflict')),
         !online && h('span',{style:muted},t('agentsOffline')),
         (loading || saving) && progress(), online && catalog===false && alert(t('catalogError')),
@@ -350,7 +405,7 @@ window.__ModuleLoader__.load({
     }
 
     function Settings({ t }) {
-      const { data, loading, refresh, savedDefault, savedAgents } = useSnapshot(false, true)
+      const { data, loading, refresh, savedDefault, savedAgents, savedPatch } = useSnapshot(false, true)
       const [agentBusy,setAgentBusy] = useState(false)
       const [draft, setDraft] = useState(null), [saving, setSaving] = useState(false), [feedback, setFeedback] = useState('')
       const controller = useRef(null)
@@ -399,8 +454,7 @@ window.__ModuleLoader__.load({
           h('div', { style: muted }, t('help')),
           h('div', { style: row }, button(t('save'), save, saving || agentBusy || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
           feedback && feedback !== 'saved' && alert(t(feedback))),
-        data && (data.agentPolicy ? h(AgentSettings,{key:data.nonce,data,t,busy:saving,setBusy:setAgentBusy,onSaved:savedAgents,onRefresh:refresh})
-          : h('div',{style:muted},t('agentsUnavailable'))),
+        data && h(AgentSettings,{key:data.nonce,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,onSaved:savedAgents,onRefresh:refresh,savedPatch}),
         h('div', { style: { borderTop: border, paddingTop: 12 } }, h('strong', null, t('where')), ' ', t('hint'), ' ', t('notice')))
     }
 
@@ -767,6 +821,61 @@ window.__ModuleLoader__.load({
     }
     const supports = (m, effort) => m?.reasoning?.efforts?.some(l => l.id === effort)
     const modelRank = m => ({'gpt-6.3-astra':0,'gpt-6.2-sol':1,'gpt-6.2-astra':2})[baseId(m)] ?? 3
+    const ticketAccount=(accounts,a)=>accounts.filter(b=>b.label===a.label).length>1 ? `${a.label} · …${a.id.slice(-8)}` : a.label
+    function ticketDescription(ticket,rows,t) {
+      const a=rows.find(r=>findModel(r,ticket.model)), m=findModel(a,ticket.model)
+      return [t('ticketTitle'),a && ticketAccount(rows,a),m ? agentModelLabel(m) : `${t('unavailable')} · …${ticket.model.slice(-10)}`,
+        ticket.reasoningEffort,`${t('ticketActive')} ${new Date(ticket.expiresAt).toLocaleTimeString()}`].filter(Boolean).join(' · ')
+    }
+    function NextAgent({ t, sessionId, parentModel, selected, rows, data, savedPatch, refresh, disabled, lock, description }) {
+      const {ticket,nonce}=data
+      const [draft,setDraft]=useState(null), [error,setError]=useState(false)
+      const writing=useRef(null)
+      useEffect(()=>()=>{writing.current?.abort()},[])
+      const accounts=rows.filter(a=>a.provider===CHAT && a.models?.length)
+      const account=ticket ? accounts.find(a=>findModel(a,ticket.model)) : draft ? accounts.find(a=>a.id===draft.id) : selected
+      const model=findModel(account,ticket?.model ?? draft?.model ?? parentModel?.split('--agent-effort-')[0])
+      const models=[...(account?.models??[])].sort((a,b)=>modelRank(a)-modelRank(b)||baseId(a).localeCompare(baseId(b))||size(a)-size(b))
+      const efforts=model?.reasoning?.efforts ?? []
+      const effort=ticket ? ticket.reasoningEffort : draft?.effort ?? model?.reasoning?.defaultEffort
+      const invalid=!effort || !supports(model,effort)
+      const accountName=a=>ticketAccount(accounts,a)
+      const label=[account && accountName(account),model ? agentModelLabel(model) : `${t('unavailable')} · …${ticket?.model?.slice(-10)}`,effort].filter(Boolean).join(' · ')
+      const blocked=disabled || !nonce || !!writing.current
+      function choose(id,model='',effort) { setDraft({id,model,effort}); setError(false) }
+      async function change() {
+        if (blocked || writing.current || (!ticket && (!model || invalid))) return
+        const warning=highCost(effort) && t(effort==='persistent'?'persistentCost':'cost')
+        if (!ticket && !window.confirm([t('ticketConfirm'),label,t('ticketHint'),warning].filter(Boolean).join('\n\n'))) return
+        const body=ticket ? {action:'ticket',sessionId,model:null,expiresAt:ticket.expiresAt}
+          : {action:'ticket',sessionId,parentModel,model:model.id,...(effort && {reasoningEffort:effort})}
+        const c=writing.current=new AbortController()
+        lock(true);setError(false)
+        try {
+          const {ticket:next}=await request('',c.signal,body,nonce)
+          if (c.signal.aborted) return
+          if (ticket ? next!==null : !next || !Number.isFinite(next.expiresAt) || ['sessionId','parentModel','model','reasoningEffort'].some(k=>next[k]!==body[k])) throw Error()
+          setDraft(null);savedPatch({ticket:next})
+        } catch { if(!c.signal.aborted){ setError(true);refresh() } }
+        finally { writing.current=null;lock(false) }
+      }
+      if (ticket) return h('div',{style:{...row,flex:'none',padding:'6px 12px',borderBottom:border,fontSize:12}},
+        h('strong',{role:'status',title:description,style:{color:accent,flex:'1 1 190px',minWidth:0,overflowWrap:'anywhere',maxHeight:80,overflow:'auto'}},description),
+        button(t('ticketCancel'),change,blocked,true),error && alert(t('ticketError')))
+      return h('details',{style:{flex:'none',minWidth:0,borderTop:border,paddingBlock:4}},
+        h('summary',{style:{cursor:'pointer',paddingBlock:4}},t('ticketTitle')),
+        h('div',{style:{...stack,gap:7,paddingBlock:4}},
+          h('span',{style:{...muted,fontSize:12}},t('ticketHint')),
+          h(React.Fragment,null,
+            agentSelect(t('agentAccount'),account?.id??'',id=>choose(id),accounts.map(a=>[a.id,accountName(a)]),blocked,'—'),
+            agentSelect(t('agentModel'),model?.id??'',id=>choose(account.id,id),models.map(m=>[m.id,agentModelLabel(m)]),blocked||!account,t('model')),
+            efforts.length>0 && agentSelect(t('effort'),supports(model,effort)?effort:'',id=>choose(account.id,model.id,id),efforts.map(e=>[e.id,e.name||e.id]),blocked,t('effort')),
+            model && !efforts.length && h('small',null,t('mismatch')),
+            model && nativeId(model)!==baseId(model) && h('small',null,t('bigger')),
+            highCost(effort) && h('small',null,t('more'))),
+          button(t('ticketAction'),change,blocked||!model||invalid,true),
+          error && alert(t('ticketError'))))
+    }
     function Picker({ t, directory, sessionId, useSession, locked, useDocumentPortal }) {
       const state = useSyncExternalStore(directory.store.subscribe, directory.store.getSnapshot, directory.store.getSnapshot)
       const { current, groups } = state
@@ -780,7 +889,7 @@ window.__ModuleLoader__.load({
       const remote = current?.provider === REMOTE
       const localGroup = groups.find(g => g.id === CHAT)
       const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision)
-      const { data, loading, refresh, savedDefault } = useSnapshot(open && tab === 'remote', false, remote || open)
+      const { data, loading, refresh, savedDefault, savedPatch } = useSnapshot(open && tab === 'remote', false, remote || open, sessionId)
       const [draft, setDraft] = useState(null), [menuRevision, redraw] = React.useReducer(n=>n+1,0)
       const previous = useRef(new Map()), resetBusy = useRef(false), resetFlow = useRef(false)
       const online = data?.state === 'connected'
@@ -789,6 +898,7 @@ window.__ModuleLoader__.load({
       const others = groups.filter(g => g.id !== REMOTE && g.id !== CHAT && g.models.length)
       const showLocal = !!localGroup && (slots.length > 0 || current?.provider === CHAT || local?.failed)
       const selectedRemote = remote ? remotes.find(row => findModel(row, current.model)) : undefined
+      const chatAccount = remote && remotes.find(a=>a.provider===CHAT && findModel(a,current.model?.split('--agent-effort-')[0]))
       const localSelection = slots.find(a => a.id === local?.sessionAccountId)
       const selected = remote ? selectedRemote : current?.provider === CHAT ? localSelection : undefined
       const known = findModel(groups.find(g => g.id === current?.provider), current?.model)
@@ -798,7 +908,8 @@ window.__ModuleLoader__.load({
       const quota = primary(selected)
       const modelTitle = activeModel ? display(activeModel) : t('model')
       const shortTitle = [modelTitle, current?.reasoningEffort].filter(Boolean).join(' · ')
-      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, unavailable && t('unavailable')].filter(Boolean).join(' · ')
+      const assignment = data?.autoAgents && sessionId && data.ticket?.sessionId===sessionId && ticketDescription(data.ticket,remotes,t)
+      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, unavailable && t('unavailable'), assignment].filter(Boolean).join(' · ')
       const rows = tab === 'remote' ? remotes : tab === 'chat' ? slots : others
       const activeId = tab === 'other' ? current?.provider : tab === 'chat' ? localSelection?.id : selectedRemote?.id
       const row = rows.find(a => a.id === (preview ?? activeId)) ?? (preview ? undefined : rows[0])
@@ -933,10 +1044,14 @@ window.__ModuleLoader__.load({
         disabled: saving, onClick: () => switchTab(id) }, label)
       const info = (message, role = 'status') => h('p', { className: 'lrt-picker-info', role }, message)
       const lockReset = value => { inFlight.current = resetBusy.current = value; setSaving(value) }
+      const nextAgent=open && data?.autoAgents && sessionId && (assignment || (remoteTab && chatAccount && !data.ticket)) &&
+        h(NextAgent,{key:JSON.stringify([sessionId,current?.model,data.nonce]),t,sessionId,parentModel:current?.model,selected:chatAccount,
+          rows:remotes,data,savedPatch,refresh,description:assignment,disabled:saving||!!locked||state.status==='selecting'||(!data.ticket&&loading),lock:lockReset})
       return h(React.Fragment, null,
         h('style', null, pickerCss),
         h('button', { ref: trigger, type: 'button', className: 'lrt-picker-trigger', title, 'aria-label': title, onClick: toggle,
           disabled: !!locked, 'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-offline': !!unavailable },
+          assignment && h('strong',{'aria-hidden':true,style:{flex:'none',border:`1px solid ${accent}`,color:accent,borderRadius:6,padding:'0 4px'}},'1×'),
           h('span', { className: 'lrt-trigger-model' }, remote && '☁ ', shortTitle),
           selected && h('span', { className: 'lrt-trigger-account' }, '· ' + compact(selected.label)),
           (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? t('unavailable') : quotaText(quota, now, t)), ' ▾'),
@@ -951,6 +1066,7 @@ window.__ModuleLoader__.load({
                 onClick: () => { setError(''); redraw(); refresh(); bump(); void load() } }, '↻'),
               h('button', { className: 'lrt-icon', type: 'button', disabled:resetBusy.current, 'aria-label': t('close'), title: t('close'),
                 onClick: () => { setOpen(false); trigger.current?.focus() } }, '×')),
+            assignment && nextAgent,
             tab === 'other' && h('input', { className: 'lrt-input lrt-picker-search', value: query, placeholder: t('search'), 'aria-label': t('search'), onChange: e => setQuery(e.target.value) }),
             busy && h('p',{className:'lrt-picker-info lrt-picker-busy',role:'status'},t('busy')), error && info(t(error), 'alert'),
             (saving || (remoteTab && loading) || state.status === 'loading') && progress(),
@@ -976,6 +1092,7 @@ window.__ModuleLoader__.load({
                     model.id === v.id, () => configure(v,active ? current.reasoningEffort : pending?.effort,true), index + 7, true)),h('small',null,t('bigger')))),
               models.length > 0 && h('div', { className: 'lrt-model-grid' }, models.map((m, index) => cell(m.id, display(m), !!model && baseId(model) === baseId(m), () => applyModel(m), index))),
               (row || tab === 'other') && !models.length && state.status !== 'loading' && info(t('none')),
+              !assignment && nextAgent,
               data && Object.hasOwn(data,'defaultModel') && option(t('newChats'),!!data.defaultModel,toggleDefault,
                  !data.nonce || saving || state.status === 'selecting' || (!data.defaultModel && (!active || unavailable || (current.provider === CHAT && !localSelection)))))))))
     }
