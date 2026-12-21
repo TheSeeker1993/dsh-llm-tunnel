@@ -43,7 +43,7 @@ export function catalogFor(peer, accounts) {
         if (model.reasoning.defaultEffort) info.reasoning.defaultEffort = identity(model.reasoning.defaultEffort)
       }
       routes.set(key, { info, upstream, original, accountId: id })
-      return { id: key, name, reasoning: info.reasoning, context: info.context }
+      return { id: key, originalId: original, name, reasoning: info.reasoning, context: info.context }
     })
     const limits = (account.limits ?? []).filter(l => Number.isFinite(l.remaining) && l.remaining >= 0 && l.remaining <= 100)
       .map(l => ({ label: identity(l.label), remaining: l.remaining, resetAt: Number.isFinite(l.resetAt) ? l.resetAt : undefined }))

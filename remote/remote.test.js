@@ -34,6 +34,20 @@ function fixture() {
   return { calls, bridge, remote, adapter: remote.adapter }
 }
 
+test('context variants preserve the original gateway route and the 1.0 session id', async () => {
+  const { adapter, bridge, remote, calls } = fixture()
+  const [base] = await adapter.listModels()
+  const variant = { ...account.models[0], id: 'model-1--ctx-872k', context: {contextWindow:872000} }
+  bridge.catalog = async () => [{...account,models:[...account.models,variant]}]
+  const [original, extended] = (await remote.read(undefined,true)).rows[0].models
+  assert.equal(original.id,base.id)
+  assert.notEqual(extended.id,base.id)
+  assert.equal(extended.originalId,variant.id)
+  assert.equal((await adapter.resolveModel(provider,extended.id)).context.contextWindow,872000)
+  await collect(adapter.stream({provider, model:extended.id, messages:[]}))
+  assert.equal(calls[0].options.model,variant.id)
+})
+
 test('session routing preserves controls, tool history and signal, isolates replay', async () => {
   const { calls, adapter } = fixture()
   const [a, b] = await adapter.listModels()
@@ -70,7 +84,38 @@ test('no dispatch on stale selection, unsupported attachment, cancellation or di
   remote.close(); assert.ok(bridge.closed); assert.deepEqual(calls, [])
 })
 
-test('off by default; enabled locks the whole profile even before enrollment; remote proceeds once', async () => {
+test('local and remote Kimi with identical model names never replace each other', async () => {
+  const { bridge, calls } = fixture()
+  const upstream = 'kimi-coding'
+  bridge.catalog = async () => [{ ...account, id: 'provider:kimi-coding', provider: upstream }]
+  let hook, adapter
+  const ctx = {
+    fiber: {}, connection: { fetch: { register() {} } },
+    loader: { import: async () => ({ LlmAdapter: class {} }) },
+    llm: { registerAdapter(_, instance) { adapter = instance } },
+    effect(fn) { fn() }, on(_, fn) { hook = fn }, emit() {},
+  }
+  await mount(ctx, { enabled: true, peer }, () => bridge)
+  const [route] = await adapter.listModels()
+  let localCount = 0
+  const invoke = (provider, model) => {
+    const request = { provider, model, messages: [] }
+    return collect(hook(request, async function* () {
+      if (provider === upstream) { localCount++; yield finish }
+      else yield* adapter.stream(request)
+    }))
+  }
+  await invoke(provider, route.id)
+  assert.equal(calls[0].id, 'provider:kimi-coding')
+  assert.equal(calls[0].options.model, 'model-1')
+  bridge.state = 'disconnected'
+  await assert.rejects(invoke(provider, route.id), /not connected/)
+  assert.equal(localCount, 0)
+  await invoke(upstream, 'model-1')
+  assert.equal(localCount, 1); assert.equal(calls.length, 1)
+})
+
+test('local routes stay available even during enrollment; only remote attachments are blocked', async () => {
   for (const config of [{}, { enabled: true }, { enabled: true, peer }]) {
     let guard, registered, started, cleanup
     const ctx = { fiber: {}, connection: { fetch: { register() {} } }, loader: { import: async () => ({ LlmAdapter: class {} }) },
@@ -82,8 +127,10 @@ test('off by default; enabled locks the whole profile even before enrollment; re
       assert.deepEqual(registered, config.peer ? [provider] : undefined)
       let count = 0
       async function* next() { count++; yield finish }
-      const denied = await collect(guard({ provider: 'local' }, next))
-      assert.equal(denied.length, 1); assert.equal(denied[0].reason.failure.code, 'REMOTE_ONLY'); assert.equal(count, 0)
+      for (const local of ['deepseek-account','kimi-coding','chatgpt-session']) {
+        assert.deepEqual(await collect(guard({ provider: local, messages: [{content:[{type:'image'}]}] }, next)), [finish])
+      }
+      assert.equal(count, 3); count = 0
       for (const type of ['file', 'image']) {
         const blocked = await collect(guard({ provider, messages: [{ role: 'user', content: [{ type }] }] }, next))
         assert.equal(blocked[0].reason.failure.code, 'REMOTE_ATTACHMENT'); assert.equal(count, 0)
@@ -103,6 +150,8 @@ test('owner settings: nonce, peer validation, bounded projection, trusted login 
   const get = async () => (await route.fetch(new Request(url))).json()
   const { nonce, accounts } = await get()
   assert.deepEqual(accounts[0].limits, account.limits)
+  assert.equal(accounts[0].models[0].originalId, 'model-1')
+  assert.match(accounts[0].models[0].id, /^remote-[a-f0-9]{64}$/)
   const post = (ip, token = nonce) => route.fetch(new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-llm-remote': token }, body: JSON.stringify({ enabled: true, peer: ip }) }))
   assert.equal((await post(peer, 'wrong')).status, 403)
   assert.equal((await post('127.0.0.1')).status, 400)

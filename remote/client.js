@@ -1,3 +1,52 @@
+/*
+Picker markup and styles adapted from dsh-chatgpt-multi-account 0.5.16 by qixxby (2026), MIT, derived from dsh-gpt-link.
+https://github.com/TheSeeker1993/dsh-chatgpt-multi-account
+MIT License
+
+Copyright (c) 2026 Clukay-Fun
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Quota card mesh adapted from SmoothUI Siri Orb https://github.com/educlopez/smoothui
+MIT License
+
+Copyright (c) 2024 Eduardo Calvo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
 window.__ModuleLoader__.load({
   id: 'dsh-llm-remote',
   factory(require) {
@@ -8,15 +57,20 @@ window.__ModuleLoader__.load({
       ru: {
         title: 'LLM · Клиент', enabled: 'Включить туннель Tailscale', peer: 'Tailscale IPv4 рабочего шлюза',
         help: 'Для первого входа включите туннель, оставьте поле пустым и нажмите «Сохранить». Войдите в Tailscale, передайте свой IP администратору шлюза, укажите здесь IP шлюза и сохраните ещё раз.',
-        where: 'В чате под полем сообщения → «Удалённая модель».', unavailable: 'Сохранено, недоступно',
-        warning: 'Только удалённые модели. Во всех чатах профиля DSH блокируется генерация через другие провайдеры, даже до входа и при обрыве связи. HTTP-запросы сторонних плагинов не блокируются.',
-        notice: 'История чата и инструменты передаются шлюзу. Вложения не поддерживаются. Прямые провайдеры могут оставаться в меню, но генерация через них отключена при включённом туннеле.',
+        where: 'В чате нажмите на модель под полем сообщения → «Удалённые модели».', unavailable: 'Недоступно',
+        warning: 'Локальные модели работают напрямую с этого компьютера. Удалённые — только через шлюз, без автоматического переключения.',
+        notice: 'При выборе удалённой модели история и данные инструментов передаются шлюзу. Вложения не поддерживаются.',
+        model: 'Выбрать модель', local: 'Локально', other: 'Другие', remote: 'Удалённые модели', search: 'Поиск модели', close: 'Закрыть',
+        context: 'Контекст', standard: 'по умолчанию', effort: 'Рассуждения', busy: 'Во время ответа сменить модель нельзя.',
+        preview: 'Нажмите на модель, чтобы применить выбор.', account: 'Аккаунты', provider: 'Провайдер', none: 'Нет доступных моделей',
+        cost: 'Этот режим повышает расход лимита. Продолжить?', binding: 'Привязка аккаунта могла измениться. Проверьте её перед отправкой.',
+        restricted: 'Перед сменой локального аккаунта верните стандартное окно контекста и обычный уровень рассуждений.',
         save: 'Сохранить', saved: 'Сохранено', ip: 'Ваш IP', loginLink: 'Войти в Tailscale', status: 'Состояние',
         starting: 'Запуск', login: 'Требуется вход', ready: 'Узел готов', connected: 'Шлюз подключён', disabled: 'Выключено',
         disconnected: 'Нет связи со шлюзом', error: 'Ошибка', closed: 'Остановлено', refresh: 'Обновить',
         reload: 'Не удалось прочитать настройки. Обновите страницу.', invalid: 'Нужен IPv4 Tailscale (100.64.0.0–100.127.255.255) или пустое поле.',
         saveFailed: 'Не удалось сохранить настройки. Проверьте доступ к профилю.', pick: 'Удалённая модель',
-        hint: 'Откройте аккаунт и нажмите на модель, чтобы выбрать её для этого чата. Уровень рассуждения можно изменить в обычном меню моделей.',
+        hint: 'Выберите аккаунт, затем модель для этого чата.',
         empty: 'Шлюз не предоставил моделей.', catalogError: 'Не удалось получить каталог. Проверьте соединение и разрешения шлюза.',
         failed: 'Модель не выбрана. Обновите каталог и проверьте состояние чата.', active: 'Выбрано', noQuota: 'Нет данных о лимитах',
         remaining: 'Осталось', reset: 'Сброс', setup: 'Настройки → LLM · Клиент',
@@ -24,15 +78,20 @@ window.__ModuleLoader__.load({
       en: {
         title: 'LLM · Client', enabled: 'Enable Tailscale tunnel', peer: 'Gateway Tailscale IPv4',
         help: 'For first sign-in enable the tunnel, leave the address blank and click Save. Sign in to Tailscale, give your IP to the gateway administrator, then enter the gateway IP here and save again.',
-        where: 'Below the composer → Remote model.', unavailable: 'Saved, unavailable',
-        warning: 'Remote models only. This blocks generation via other providers in all DSH profile sessions, even before sign-in or while offline. Third-party plugins can still make HTTP requests.',
-        notice: 'History and tools are sent to the gateway. Attachments are not supported. Direct providers may still appear in menus but generation is blocked while the tunnel is enabled.',
+        where: 'Open the model selector below the composer → Remote models.', unavailable: 'Unavailable',
+        warning: 'Local models connect directly. Remote models use only the gateway, without automatic fallback.',
+        notice: 'Selecting a remote model sends history and tool data to the gateway. Attachments are not supported.',
+        model: 'Select model', local: 'Local', other: 'Other', remote: 'Remote models', search: 'Find a model', close: 'Close',
+        context: 'Context', standard: 'default', effort: 'Reasoning', busy: 'Wait until generation stops to switch models.',
+        preview: 'Click a model to apply the selection.', account: 'Accounts', provider: 'Provider', none: 'No models available',
+        cost: 'This effort increases quota usage. Continue?', binding: 'Account binding may have changed. Check it before sending.',
+        restricted: 'Restore the default context window and normal reasoning before switching local accounts.',
         save: 'Save', saved: 'Saved', ip: 'Your IP', loginLink: 'Sign in to Tailscale', status: 'Status',
         starting: 'Starting', login: 'Sign-in required', ready: 'Node ready', connected: 'Gateway connected', disabled: 'Disabled',
         disconnected: 'Gateway disconnected', error: 'Error', closed: 'Stopped', refresh: 'Refresh',
         reload: 'Cannot read settings. Reload the page.', invalid: 'Enter a Tailscale IPv4 (100.64.0.0–100.127.255.255) or leave blank.',
         saveFailed: 'Could not save settings. Check profile access.', pick: 'Remote model',
-        hint: 'Expand an account and choose a model for this chat. Adjust reasoning in the regular model menu.',
+        hint: 'Pick an account, then a model for this chat.',
         empty: 'No models shared by the gateway.', catalogError: 'Could not load models. Check the connection and gateway permissions.',
         failed: 'Selection failed. Refresh the catalog and check chat status.', active: 'Selected', noQuota: 'Limits unavailable',
         remaining: 'Remaining', reset: 'Resets', setup: 'Settings → LLM · Client',
@@ -40,14 +99,19 @@ window.__ModuleLoader__.load({
       zh: {
         title: 'LLM · 客户端', enabled: '启用 Tailscale 隧道', peer: '网关 Tailscale IPv4',
         help: '首次登录请启用隧道，地址留空并保存。登录 Tailscale，将本机 IP 告知网关管理员，再输入网关 IP 并保存。',
-        where: '输入框下方 → 远程模型。', unavailable: '已保存，暂不可用',
-        warning: '仅远程模型。启用后当前配置的所有会话均禁止其他提供商生成，即使尚未登录或已离线。第三方插件仍可发出 HTTP 请求。',
-        notice: '聊天历史和工具将发送至网关。不支持附件。启用后直连提供商可能仍在菜单中，但无法生成。',
+        where: '在输入框下方点击模型 → 远程模型。', unavailable: '不可用',
+        warning: '本地模型直接连接。远程模型只能通过网关访问，不自动切换。',
+        notice: '远程模型会将历史和工具数据发送至网关。不支持附件。',
+        model: '选择模型', local: '本地', other: '其他', remote: '远程模型', search: '搜索模型', close: '关闭',
+        context: '上下文', standard: '默认', effort: '推理强度', busy: '生成期间无法切换模型。',
+        preview: '点击模型以应用选择。', account: '账号', provider: '提供商', none: '暂无可用模型',
+        cost: '此模式会消耗更多配额，继续吗？', binding: '账号绑定可能已更改，发送前请核对。',
+        restricted: '切换本地账号前请恢复默认上下文窗口和普通推理强度。',
         save: '保存', saved: '已保存', ip: '本机 IP', loginLink: '登录 Tailscale', status: '状态',
         starting: '启动中', login: '请登录', ready: '节点就绪', connected: '网关已连接', disabled: '未启用',
         disconnected: '网关已断开', error: '错误', closed: '已停止', refresh: '刷新',
         reload: '读取设置失败，请刷新页面。', invalid: '请输入 Tailscale IPv4（100.64.0.0–100.127.255.255）或留空。',
-        saveFailed: '保存失败，请检查配置权限。', pick: '远程模型', hint: '展开账号并选择当前聊天模型。在常规模型菜单中调整推理强度。',
+        saveFailed: '保存失败，请检查配置权限。', pick: '远程模型', hint: '请选择账号和模型。',
         empty: '网关未共享模型。', catalogError: '读取模型失败，请检查连接和网关权限。', failed: '选择失败，请刷新目录并检查会话状态。',
         active: '已选择', noQuota: '暂无额度数据', remaining: '剩余', reset: '重置', setup: '设置 → LLM · 客户端',
       },
@@ -73,20 +137,28 @@ window.__ModuleLoader__.load({
       return result
     }
 
-    // Keep status and model reads distinct: a closed picker never polls quotas.
+    // Closed pickers request only status, retaining the last quota snapshot for
+    // the same connection. Never keep a catalog after switching gateways.
     function useSnapshot(open, settings, watch = false) {
       const [data, setData] = useState(null), [revision, refresh] = React.useReducer(n => n + 1, 0)
       const [loading, setLoading] = useState(true)
+      const catalogSeen = useRef(null)
       useEffect(() => {
         const controller = new AbortController()
         let timer
         async function poll(first) {
           if (first) setLoading(true)
           try {
-            const result = await request(open ? '?accounts' + (first ? '&refresh' : '') : '', controller.signal)
-            if (!controller.signal.aborted) setData(result)
+            let result = await request(open ? '?accounts' + (first ? '&refresh' : '') : '', controller.signal)
+            // On resume populate the trigger once; a reconnect invalidates its old quota.
+            if (!settings && !open && watch && result.state === 'connected' && catalogSeen.current !== result.nonce) {
+              result = await request('?accounts', controller.signal)
+            }
+            if (!controller.signal.aborted && (result.accounts || result.state !== 'connected')) catalogSeen.current = result.accounts ? result.nonce : null
+            if (!controller.signal.aborted) setData(old => !result.accounts && !result.catalogError && !open && !settings && result.state === 'connected' && old?.nonce === result.nonce
+              ? { ...result, accounts: old.accounts, catalogError: old.catalogError } : result)
           } catch {
-            if (!controller.signal.aborted) setData(null)
+            if (!controller.signal.aborted) { catalogSeen.current = null; setData(null) }
           } finally {
             if (!controller.signal.aborted) {
               setLoading(false)
@@ -140,59 +212,398 @@ window.__ModuleLoader__.load({
         h('div', { style: { borderTop: border, paddingTop: 12 } }, h('strong', null, t('where')), ' ', t('hint'), ' ', t('notice')))
     }
 
-    function Account({ account, t, current, select, busy }) {
-      const selected = account.models.some(m => m.id === current)
-      return h('details', { open: selected || undefined, style: { borderTop: border, padding: '8px 0' } },
-        h('summary', { style: { cursor: 'pointer' } }, h('strong', null, account.label), ' · ', account.provider,
-          account.plan && ` · ${account.plan}`, selected && ` · ${t('active')}`,
-          account.limits.length === 0 && h('span', { style: muted }, ' · ', t('noQuota')),
-          account.limits.map((limit, index) => h('span', { key: index, style: row }, limit.label,
-            h('progress', { max: 100, value: limit.remaining, 'aria-label': limit.label, style: { accentColor: accent, width: 90 } }),
-            `${t('remaining')}: ${limit.remaining}%`, limit.resetAt > 0 && h('span', { style: muted }, `${t('reset')}: ${new Date(limit.resetAt).toLocaleString()}`)))),
-          h('div', { style: { ...row, paddingTop: 8 } }, account.models.length ? account.models.map(model => button(
-            model.name + (model.context ? ` · ${model.context.contextWindow.toLocaleString()}` : ''),
-            () => select(model), busy || current === model.id, current === model.id, model.id)) : t('empty')))
+    const pickerCss = `
+@property --lrt-orb-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg }
+.lrt-icon{width:28px;height:28px;border-radius:var(--dsw-radius-sm);border:0;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.lrt-icon:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.lrt-icon:disabled{cursor:default}
+.lrt-icon[data-spin="true"] svg{animation:lrt-spin .9s linear infinite}
+.lrt-input{flex:1;min-width:0;height:32px;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;font-size:13px;padding:0 10px}
+.lrt-section-label,.lrt-header-updated,.lrt-model-recommendation { font-size:10px; line-height:16px; color:var(--dsw-alias-label-tertiary); font-weight:400; font-variant-numeric:tabular-nums }
+.lrt-picker-head .lrt-picker-provider-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; flex:0 1 127px; min-width:0; margin-inline-end:auto }
+.lrt-picker-head .lrt-picker-provider-tabs>.lrt-model-cell { justify-content:center; text-align:center; font-size:11px; line-height:16px; height:30px; min-height:30px; padding:3px 4px }
+.lrt-picker-provider-tabs>.lrt-model-cell[aria-pressed=true] { color:var(--dsw-alias-state-business-primary); border-color:var(--dsw-alias-state-business-primary) }
+.lrt-picker-widget .lrt-picker-head:has(.lrt-picker-provider-tabs) { gap:5px; padding:4px 12px; flex-wrap:wrap }
+.lrt-picker-dialog.lrt-picker-widget{position:fixed;inset:auto;margin:0;max-width:calc(100vw - 16px);max-height:var(--lrt-widget-height,620px);z-index:1000;border-radius:12px;clip-path:inset(0 round 12px);box-shadow:0 8px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}
+.lrt-picker-dialog.lrt-picker-widget:popover-open{display:block}
+.lrt-picker-dialog.lrt-picker-widget::backdrop{background:transparent;pointer-events:none}
+.lrt-picker-widget>.lrt-picker-shell{max-height:calc(var(--lrt-widget-height,620px) - 2px)}
+.lrt-picker-widget .lrt-picker-head{padding:8px 10px 6px}
+.lrt-picker-widget .lrt-picker-head strong{font-size:13px}
+.lrt-picker-widget .lrt-picker-shell>.lrt-picker-head{border-radius:11px 11px 0 0}
+
+/* Four peer groups: a single compact rhythm, without redundant captions. */
+.lrt-picker-shell .lrt-picker-list{gap:7px}
+.lrt-picker-shell .lrt-picker-list>.lrt-account-mini-grid,
+.lrt-picker-shell .lrt-picker-list>.lrt-reset-menu,
+.lrt-picker-shell .lrt-picker-list>.lrt-efforts,
+.lrt-picker-shell .lrt-picker-list>.lrt-model-grid{box-sizing:border-box;flex:none;width:100%;min-width:0;margin:0;padding:6px;border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 55%,var(--dsw-alias-bg-module-platform));gap:5px}
+.lrt-picker-shell .lrt-picker-list>.lrt-account-mini-grid{align-items:stretch}
+.lrt-picker-shell .lrt-picker-list>.lrt-model-grid:empty{display:none}
+
+.lrt-account-mini-card>.lrt-mini-orb{clip-path:inset(calc(100% - var(--lrt-account-quota-fill,0%)) 0 0 0);transition:clip-path .65s cubic-bezier(.22,1,.36,1)}
+.lrt-account-mini-card[data-quota-stale=true]>.lrt-mini-orb{opacity:.65}
+@media(prefers-reduced-motion:reduce){.lrt-account-mini-card>.lrt-mini-orb{transition:none}}
+
+.lrt-account-mini-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;flex:none;padding:5px 0;min-width:0}
+.lrt-account-mini-grid>.lrt-account-mini-card{position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;min-width:0;height:86px;padding:6px;border:1px solid var(--dsw-alias-border-l3);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:10px;line-height:13px;text-align:center;cursor:pointer}
+.lrt-account-mini-card>strong,.lrt-account-mini-card>span:not(.lrt-mini-orb){position:relative;z-index:1;display:block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrt-account-mini-card>.lrt-account-mini-name{font-size:11px;line-height:15px;font-weight:500}
+.lrt-account-mini-card>span:not(.lrt-mini-orb){color:var(--dsw-alias-label-secondary);font-size:9px;line-height:12px}
+.lrt-account-mini-grid>.lrt-account-mini-card[aria-pressed=true]{border-color:var(--dsw-alias-state-business-primary);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,transparent)}
+.lrt-account-mini-card>.lrt-account-mini-active{color:var(--dsw-alias-state-business-primary)!important}
+.lrt-account-mini-card:hover:not(:disabled) .lrt-card-orb,.lrt-account-mini-card:focus-visible .lrt-card-orb{opacity:.45;filter:saturate(1.2)}
+.lrt-account-mini-card:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.lrt-account-mini-card:disabled{opacity:.5;cursor:default}
+@media(max-width:380px){.lrt-account-mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lrt-picker-list .lrt-efforts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding-top:3px}
+.lrt-picker-list .lrt-efforts[data-six=true]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.lrt-efforts .lrt-context{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));gap:5px;align-items:center}
+.lrt-context>span,.lrt-context>small{grid-column:1/-1;line-height:1.35;color:var(--dsw-alias-label-secondary);font-size:10px}
+.lrt-picker-list .lrt-efforts>span{grid-column:1/-1;font-size:10px;margin:0;line-height:14px}
+.lrt-picker-list .lrt-effort-button,.lrt-picker-list .lrt-model-cell{position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid var(--dsw-alias-border-l3);border-radius:9px;background:var(--dsw-alias-bg-layer-1);padding:5px 6px;color:var(--dsw-alias-label-primary);font-size:11px;line-height:16px;min-height:30px;height:30px;cursor:pointer}
+.lrt-picker-list .lrt-effort-button[aria-pressed=true],.lrt-picker-list .lrt-model-cell[aria-pressed=true]{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,transparent)}
+.lrt-picker-list .lrt-model-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding-top:3px}
+.lrt-mini-label{position:relative;z-index:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrt-mini-orb{position:absolute;inset:0;z-index:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.lrt-mini-orb::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 48%,transparent)}
+.lrt-mini-orb .lrt-card-orb{opacity:.18}
+.lrt-mini-orb .lrt-card-orb::after{backdrop-filter:none}
+.lrt-effort-button:hover:not(:disabled) .lrt-card-orb,.lrt-model-cell:hover:not(:disabled) .lrt-card-orb,.lrt-effort-button:focus-visible .lrt-card-orb,.lrt-model-cell:focus-visible .lrt-card-orb{opacity:.42;filter:saturate(1.2)}
+.lrt-picker-list .lrt-effort-button:focus-visible,.lrt-picker-list .lrt-model-cell:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+@media(max-width:380px){.lrt-picker-list .lrt-model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Keep header hover paint inside the rounded picker. */
+.lrt-picker-dialog{overflow:hidden!important;clip-path:inset(0 round 16px)}
+.lrt-picker-shell>.lrt-picker-head{overflow:hidden;isolation:isolate;border-radius:15px 15px 0 0}
+.lrt-picker-head>.lrt-icon{position:relative;flex:0 0 28px;width:28px;height:28px;min-width:28px;min-height:28px;box-sizing:border-box;padding:0;margin:0;overflow:hidden;border-radius:7px;clip-path:inset(0 round 7px);box-shadow:none}
+.lrt-picker-head>.lrt-icon:hover{box-shadow:none;transform:none}
+.lrt-picker-head>.lrt-icon::before,.lrt-picker-head>.lrt-icon::after{display:none!important}
+.lrt-card-orb{display:block;position:absolute;inset:-18%;width:136%;height:136%;border-radius:inherit;isolation:isolate;opacity:.23;pointer-events:none;background:var(--dsw-alias-bg-layer-1);animation:lrt-orb-breathe 5.5s cubic-bezier(.645,.045,.355,1) infinite;transition:opacity .3s ease,filter .3s ease;filter:saturate(.8)}
+.lrt-card-orb::before,.lrt-card-orb::after,.lrt-card-orb-sheen,.lrt-card-orb-rim{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.lrt-card-orb{--lrt-c1:var(--dsw-alias-state-business-primary);--lrt-c2:color-mix(in srgb,var(--dsw-alias-state-business-primary) 50%,var(--dsw-alias-label-primary));--lrt-c3:color-mix(in srgb,var(--dsw-alias-state-business-primary) 80%,var(--dsw-alias-bg-layer-1));--lrt-c4:color-mix(in srgb,var(--dsw-alias-state-business-primary) 65%,var(--dsw-alias-label-secondary))}
+.lrt-card-orb::before{background:conic-gradient(from calc(var(--lrt-orb-angle)*2) at 25% 70%,var(--lrt-c3),transparent 20% 80%,var(--lrt-c3)),conic-gradient(from calc(var(--lrt-orb-angle)*2) at 45% 75%,var(--lrt-c2),transparent 30% 60%,var(--lrt-c2)),conic-gradient(from calc(var(--lrt-orb-angle)*-3) at 80% 20%,var(--lrt-c1),transparent 40% 60%,var(--lrt-c1)),conic-gradient(from calc(var(--lrt-orb-angle)*1.5) at 60% 35%,var(--lrt-c4),transparent 25% 75%,var(--lrt-c4)),conic-gradient(from calc(var(--lrt-orb-angle)*2) at 15% 5%,var(--lrt-c2),transparent 10% 90%,var(--lrt-c2)),conic-gradient(from var(--lrt-orb-angle) at 20% 80%,var(--lrt-c1),transparent 10% 90%,var(--lrt-c1)),conic-gradient(from calc(var(--lrt-orb-angle)*-2) at 85% 10%,var(--lrt-c3),transparent 20% 80%,var(--lrt-c3));filter:blur(4px) contrast(1.5) saturate(1.05);animation:lrt-orb-turn 66.666667s linear infinite}
+.lrt-card-orb::after{background-image:radial-gradient(circle at center,var(--dsw-alias-bg-layer-1) .1px,transparent .1px);background-size:.2px .2px;backdrop-filter:blur(8px) contrast(3);mix-blend-mode:overlay;mask-image:radial-gradient(black 25%,transparent 75%)}
+.lrt-card-orb-sheen{background:radial-gradient(circle at 30% 24%,color-mix(in srgb,var(--dsw-alias-label-primary) 32%,transparent),transparent 34%),radial-gradient(circle at 72% 80%,color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent),transparent 48%);animation:lrt-orb-drift 15s ease-in-out infinite alternate;mix-blend-mode:screen}
+.lrt-card-orb-rim{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-label-primary) 16%,transparent),inset 0 7px 14px color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent),inset 0 -8px 16px color-mix(in srgb,var(--dsw-alias-bg-layer-1) 40%,transparent)}
+.lrt-card-orb::before{animation-delay:var(--lrt-orb-phase,0s);animation-direction:var(--lrt-orb-direction,normal)}
+.lrt-card-orb-sheen{animation-delay:var(--lrt-orb-phase,0s)}
+.lrt-card-orb{animation-delay:var(--lrt-orb-phase,0s)}
+@keyframes lrt-orb-turn{to{--lrt-orb-angle:720deg}}
+@keyframes lrt-orb-drift{from{transform:translate(-6%,-4%) scale(1.05)}to{transform:translate(7%,6%) scale(1.12)}}
+@keyframes lrt-orb-breathe{0%,100%{transform:scale(.94)}50%{transform:scale(.9729)}}
+@media(prefers-reduced-motion:reduce){.lrt-card-orb,.lrt-card-orb::before,.lrt-card-orb-sheen{animation:none!important;transition:none!important}}
+.lrt-model-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;flex:none}
+.lrt-model-cell{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;min-height:34px}
+.lrt-model-cell>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrt-model-cell:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.lrt-model-cell[aria-pressed=true]{border-color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent)}
+.lrt-model-cell .lrt-active-badge{font-size:9px;padding:0 4px}.lrt-model-cell .lrt-active-badge::before{display:none}
+.lrt-model-cell:disabled,.lrt-account-tab:disabled,.lrt-effort-button:disabled{opacity:.5;cursor:default}
+.lrt-efforts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.lrt-efforts>span{margin-right:4px}.lrt-effort-button{font-size:11px;padding:3px 8px}
+.lrt-compact-provider{width:100%;flex:none}
+.lrt-picker-trigger{display:inline-flex;align-items:center;gap:6px;max-width:360px;min-width:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:12px;padding:4px 6px;border-radius:8px}
+.lrt-picker-trigger:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.lrt-picker-trigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrt-trigger-model{flex:0 1 auto;min-width:min-content}
+.lrt-trigger-account{flex:0 1 auto;min-width:0;max-width:110px}
+.lrt-picker-quota{flex-shrink:2;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.lrt-picker-quota{font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.lrt-picker-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 24px));max-height:min(640px,calc(100dvh - 32px));padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:16px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:hidden}
+.lrt-picker-dialog::backdrop{background:color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}
+.lrt-picker-shell{display:flex;flex-direction:column;max-height:min(638px,calc(100dvh - 34px));font-size:13px;line-height:20px}
+.lrt-picker-head{display:flex;align-items:center;gap:10px;padding:10px 12px 8px}.lrt-picker-head strong{flex:1;font-size:16px}
+.lrt-picker-search{margin:0 12px 8px;flex:none;box-sizing:border-box;width:calc(100% - 24px)}
+.lrt-picker-shell{min-height:0;overflow:hidden;isolation:isolate}
+.lrt-picker-shell>.lrt-picker-head,.lrt-picker-shell>.lrt-picker-info{flex-shrink:0;position:relative;z-index:1;background:var(--dsw-alias-bg-layer-1)}
+.lrt-picker-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 12px 12px;display:flex;flex-direction:column;gap:6px;position:relative;isolation:isolate;contain:paint;scroll-padding-block:8px}
+.lrt-picker-row button:disabled{opacity:.5;cursor:default}.lrt-picker-info{padding:0 12px 8px;margin:0;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.lrt-picker-shell>.lrt-picker-busy{margin:4px 8px 6px;padding:7px 9px;border-inline-start:3px solid var(--dsw-alias-state-error-primary);border-radius:4px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600;line-height:1.4}
+@media(max-width:420px){.lrt-picker-head{padding:12px}.lrt-picker-list{padding:0 10px 12px}.lrt-picker-trigger{max-width:230px}.lrt-picker-quota{max-width:95px;overflow:hidden;text-overflow:ellipsis}}
+.lrt-picker-widget .lrt-picker-provider-tabs{display:flex;flex:1 1 auto;flex-wrap:wrap;max-width:100%}
+.lrt-picker-head .lrt-picker-provider-tabs>.lrt-model-cell{padding-inline:7px;white-space:nowrap;min-width:max-content}
+.lrt-picker-head .lrt-icon{font:inherit;font-size:17px}
+.lrt-picker-widget .lrt-input{flex:none;box-sizing:border-box}
+.lrt-picker-trigger .lrt-trigger-model{min-width:0}
+.lrt-picker-widget .lrt-account-mini-card{height:auto;min-height:86px}
+.lrt-picker-widget .lrt-account-mini-card[data-preview=true]{outline:1px dashed var(--dsw-alias-state-business-primary);outline-offset:-3px}
+.lrt-picker-widget .lrt-account-mini-card[data-current=true]{border-color:var(--dsw-alias-state-business-primary)}
+.lrt-picker-widget .lrt-picker-info{overflow-wrap:anywhere;line-height:1.35}
+.lrt-picker-widget .lrt-effort-button:disabled,.lrt-picker-widget .lrt-model-cell:disabled{cursor:default}
+.lrt-picker-widget .lrt-picker-list>.lrt-picker-info{padding:0 3px}
+.lrt-picker-widget .lrt-provider-status{display:inline-flex;align-items:center;color:var(--dsw-alias-label-secondary);font-size:10px;gap:4px}
+.lrt-provider-status::before{content:'';background:currentColor;width:6px;height:6px;border-radius:50%}
+.lrt-picker-widget .lrt-provider-status[data-live=true]{color:var(--dsw-alias-state-business-primary)}
+.lrt-picker-trigger[data-offline=true]{color:var(--dsw-alias-state-error-primary)}
+.lrt-picker-widget button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+@media(max-width:460px){.lrt-picker-widget .lrt-picker-provider-tabs{flex-basis:100%}.lrt-picker-widget .lrt-model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+`
+    const REMOTE = 'llm-remote', CHAT = 'chatgpt-session'
+    const nativeId = model => model?.originalId ?? model?.id ?? ''
+    const baseId = model => nativeId(model).replace(/--ctx-\d+k$/, '')
+    const size = m => Number(/--ctx-(\d+)k$/.exec(nativeId(m))?.[1]) || (m?.context?.contextWindow ?? 0) / 1000
+    const display = m => m.name || nativeId(m)
+    const highCost = id => ['ultra', 'persistent', 'max'].includes(id)
+    const findModel = (row, id) => row?.models.find(m => m.id === id)
+    const primary = row => row?.limits?.find(w => w.label === '7d') ?? row?.limits?.[0]
+    const compact = label => label?.split('@')[0] || label
+    function countdown(timestamp, now) {
+      if (!Number.isFinite(timestamp)) return '—'
+      const minutes = Math.max(0, Math.ceil((timestamp - now) / 60000))
+      const hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
+      return days ? `${days}d ${hours % 24}h` : `${hours}h ${minutes % 60}m`
+    }
+    function quotaText(limit, now) {
+      return `${Math.round(limit.remaining)}% · ↻ ${countdown(limit.resetAt, now)}`
+    }
+    function orb(seed) {
+      return h('span', { className: 'lrt-mini-orb', 'aria-hidden': true, style: { '--lrt-orb-phase': `-${(seed * 7.13).toFixed(2)}s`, '--lrt-orb-direction': seed % 2 ? 'reverse' : 'normal' } },
+        h('span', { className: 'lrt-card-orb' }, h('span', { className: 'lrt-card-orb-sheen' })))
+    }
+    function AccountCards({ rows, preview, selected, pick, saving, t, now }) {
+      return h('div', { className: 'lrt-account-mini-grid', role: 'group', 'aria-label': t('account') }, rows.map((account, i) => {
+        const limits = account.limits ?? []
+        const title = [account.label, account.provider, account.plan, ...limits.map(l => `${l.label}: ${l.remaining}% · ${t('reset')} ${l.resetAt ? new Date(l.resetAt).toLocaleString() : '—'}`)].filter(Boolean).join('\n')
+        return h('button', { type: 'button', key: account.id, className: 'lrt-account-mini-card', disabled: saving,
+          style: { '--lrt-account-quota-fill': `${primary(account)?.remaining ?? 0}%` },
+          'aria-pressed': account.id === preview, 'data-preview': account.id === preview && account.id !== selected, 'data-current': account.id === selected,
+          title, 'aria-label': title, onClick: () => pick(account) }, orb(i + 11),
+          h('strong', { className: 'lrt-account-mini-name' }, compact(account.label)),
+          h('span', null, account.provider === CHAT ? account.plan || 'ChatGPT' : account.provider),
+          limits.length ? limits.map((l, n) => h('span', { key: n }, `${l.label} ${quotaText(l, now)}`)) : h('span', null, t('noQuota')),
+          account.id === selected && h('span', { className: 'lrt-account-mini-active' }, t('active')))
+      }))
     }
 
-    function Picker({ t, directory, useSession }) {
-      const [open, toggle] = useState(false), [saving, setSaving] = useState(false), [failed, setFailed] = useState(false)
-      const busy = useSession(s => s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0 || s.removed || s.subagent !== null)
-      const { current, groups } = useSyncExternalStore(directory.store.subscribe, directory.store.getSnapshot, directory.store.getSnapshot)
-      const active = current?.provider === 'llm-remote' ? current.model : undefined
-      const { data, loading, refresh } = useSnapshot(open, false, !!active && !open)
-      const selected = data?.accounts?.find(a => a.models.some(m => m.id === active))
-      const [last, remember] = useState(null)
-      const known = groups?.find(g => g.id === 'llm-remote')?.models.find(m => m.id === active)
-      const label = selected ? `${selected.label} · ${selected.models.find(m => m.id === active).name}` : undefined
+    // Local ChatGPT uses the installed multi-account plugin's session binding.
+    // No browser call to a local ChatGPT endpoint is needed for remote accounts.
+    async function localApi(path, signal, body) {
+      const response = await fetch('api/chatgpt-' + path, { signal, cache: 'no-store', credentials: 'same-origin',
+        ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) })
+      if (!response.ok) throw new Error('Local account unavailable')
+      return response.json()
+    }
+    function useLocalAccounts(sessionId, installed, show, revision) {
+      const [local, setLocal] = useState(null)
       useEffect(() => {
-        if (!active) return
-        if (label) remember({ id: active, label, peer: data.peer, found: true })
-        else if (data?.accounts || data?.catalogError) remember(old => ({ id: active,
-          label: old?.id === active ? old.label : known?.name, peer: data.peer, found: false }))
-        else if (known && data?.state === 'connected') remember(old => old?.id === active ? old : { id: active, label: known.name, peer: data.peer, found: true })
-      }, [active, label, data, known?.name])
-      const previous = active && last?.id === active ? last : null
-      const available = active && data?.state === 'connected' && !data.catalogError &&
-        (data.accounts ? !!selected : previous ? previous.found && previous.peer === data.peer : !!known)
-      const caption = active && [label ?? previous?.label ?? known?.name, !available && t(data?.state === 'disabled' ? 'disabled' : 'unavailable')].filter(Boolean).join(' · ')
-      async function select(model) {
-        if (saving || busy) return
-        setSaving(true); setFailed(false)
-        try {
-          await directory.load()
-          const effort = model.reasoning?.defaultEffort
-          const result = await directory.select({ provider: 'llm-remote', model: model.id, ...(effort && { reasoningEffort: effort }) })
-          setFailed(!result.ok)
-        } catch { setFailed(true) } finally { setSaving(false) }
+        if (!installed) { setLocal(null); return }
+        const c = new AbortController(), { signal } = c
+        let timer
+        async function read() {
+          try {
+            const data = await localApi('accounts?sessionId=' + encodeURIComponent(sessionId), signal)
+            const accounts = data.accounts.filter(a => a.configured)
+            if (!signal.aborted) setLocal(old => ({ ...old, ...data, accounts }))
+            if (!show) return
+            const quotas = await Promise.all(accounts.map(async a => {
+              try {
+                const card = await localApi('quota?accountId=' + encodeURIComponent(a.id), signal)
+                const limits = card.freshness === 'stale' ? [] : (card.windows ?? []).filter(w => Number.isFinite(w.usedPercent)).map(w => ({
+                  label: w.windowDurationMins === 10080 ? '7d' : w.windowDurationMins === 300 ? '5h' : w.id,
+                  remaining: Math.min(100, Math.max(0, 100 - w.usedPercent)), resetAt: w.resetsAt,
+                }))
+                return [a.id, { limits, plan: card.planType }]
+              } catch { return [a.id, {}] }
+            }))
+            if (!signal.aborted) setLocal(old => ({ ...old, quotas: new Map(quotas) }))
+          } catch { if (!signal.aborted) setLocal({ failed: true, accounts: [] }) }
+          finally { if (show && !signal.aborted) timer = setTimeout(read, 60000) }
+        }
+        void read()
+        return () => { c.abort(); clearTimeout(timer) }
+      }, [sessionId, installed, show, revision])
+      return local
+    }
+
+    function useMenu(open, trigger, dialog, setOpen) {
+      React.useLayoutEffect(() => {
+        if (!open) return
+        const el = dialog.current, anchor = trigger.current
+        if (!el || !anchor) return
+        const doc = el.ownerDocument, win = doc.defaultView
+        const place = () => {
+          const box = anchor.getBoundingClientRect(), above = box.top - 15, below = win.innerHeight - box.bottom - 15
+          const width = Math.min(440, win.innerWidth - 16), height = Math.min(620, win.innerHeight - 16, Math.max(220, above, below))
+          el.style.setProperty('--lrt-widget-height', `${height}px`)
+          el.style.width = width + 'px'
+          el.style.left = Math.max(8, Math.min(box.left, win.innerWidth - width - 8)) + 'px'
+          const top = above >= below ? box.top - el.offsetHeight - 7 : box.bottom + 7
+          el.style.top = Math.max(8, Math.min(top, win.innerHeight - el.offsetHeight - 8)) + 'px'
+        }
+        if (el.showPopover) el.showPopover(); else el.show()
+        place(); el.focus({ preventScroll: true })
+        const outside = e => { if (!el.contains(e.target) && !anchor.contains(e.target)) setOpen(false) }
+        const key = e => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); anchor.focus() } }
+        const observer = new ResizeObserver(place)
+        observer.observe(el); observer.observe(anchor)
+        win.addEventListener('resize', place); doc.addEventListener('scroll', place, true)
+        doc.addEventListener('pointerdown', outside); doc.addEventListener('keydown', key)
+        return () => {
+          observer.disconnect(); win.removeEventListener('resize', place); doc.removeEventListener('scroll', place, true)
+          doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', key)
+          if (el.hidePopover && el.matches(':popover-open')) el.hidePopover()
+          if (el.open) el.close()
+        }
+      }, [open])
+    }
+    function Picker({ t, directory, sessionId, useSession, locked, useDocumentPortal }) {
+      const state = useSyncExternalStore(directory.store.subscribe, directory.store.getSnapshot, directory.store.getSnapshot)
+      const { current, groups } = state
+      const Portal = useDocumentPortal()
+      const busy = useSession(s => s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0 || s.removed || (s.subagent && s.subagent.mode !== 'continuable')) || !!locked
+      const trigger = useRef(null), dialog = useRef(null), inFlight = useRef(false)
+      const [open, setOpen] = useState(false), [tab, setTab] = useState('other')
+      const [query, setQuery] = useState(''), [preview, setPreview] = useState(null)
+      const [error, setError] = useState(''), [saving, setSaving] = useState(false)
+      const [revision, bump] = React.useReducer(n => n + 1, 0), [now, setNow] = useState(Date.now)
+      const remote = current?.provider === REMOTE
+      const localGroup = groups.find(g => g.id === CHAT)
+      const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision)
+      const { data, loading, refresh } = useSnapshot(open && tab === 'remote', false, remote)
+      const online = data?.state === 'connected'
+      const remotes = online ? data.accounts ?? [] : []
+      const slots = (local?.accounts ?? []).map(a => ({ ...a, ...local.quotas?.get(a.id), provider: CHAT, models: localGroup?.models ?? [] }))
+      const others = groups.filter(g => g.id !== REMOTE && g.id !== CHAT && g.models.length)
+      const showLocal = !!localGroup && (slots.length > 0 || current?.provider === CHAT || local?.failed)
+      const selectedRemote = remote ? remotes.find(row => findModel(row, current.model)) : undefined
+      const localSelection = slots.find(a => a.id === local?.sessionAccountId)
+      const selected = remote ? selectedRemote : current?.provider === CHAT ? localSelection : undefined
+      const known = findModel(groups.find(g => g.id === current?.provider), current?.model)
+      const activeModel = findModel(selected, current?.model) ?? known
+      const unavailable = remote ? (!online || data?.catalogError || (data?.accounts ? !selectedRemote : state.routable === false))
+        : !!current && (state.routable === false || (current.provider === CHAT && !!local && !localSelection))
+      const quota = primary(selected)
+      const modelTitle = activeModel ? display(activeModel) : t('model')
+      const shortTitle = [modelTitle, current?.reasoningEffort].filter(Boolean).join(' · ')
+      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, unavailable && t('unavailable')].filter(Boolean).join(' · ')
+      const rows = tab === 'remote' ? remotes : tab === 'chat' ? slots : others
+      const activeId = tab === 'other' ? current?.provider : tab === 'chat' ? localSelection?.id : selectedRemote?.id
+      const row = rows.find(a => a.id === (preview ?? activeId)) ?? (preview ? undefined : rows[0])
+      const provider = tab === 'other' ? row?.id : tab === 'chat' ? CHAT : REMOTE
+      const rowActive = row && provider === current?.provider && row.id === activeId
+      const model = rowActive ? findModel(row, current.model) : undefined
+      const variants = model ? row.models.filter(m => baseId(m) === baseId(model)).sort((a,b) => size(a) - size(b)) : []
+      const models = (row?.models ?? []).filter(m => (nativeId(m) === baseId(m) || !row.models.some(x => nativeId(x) === baseId(m))) &&
+        display(m).toLowerCase().includes(query.trim().toLowerCase()))
+      const levels = model?.reasoning?.efforts ?? []
+      const selectedEffort = current?.reasoningEffort ?? model?.reasoning?.defaultEffort
+      const blocked = !!busy || saving || state.status === 'selecting'
+      const load = () => directory.load().catch(() => setError('failed'))
+      useEffect(() => { void load() }, [directory, open])
+      useEffect(() => {
+        if (!open && !quota) return
+        setNow(Date.now())
+        const timer = setInterval(() => setNow(Date.now()), 30000)
+        return () => clearInterval(timer)
+      }, [open, !!quota])
+      useMenu(open, trigger, dialog, setOpen)
+      function switchTab(next) {
+        setTab(next); setQuery(''); setPreview(null); setError('')
       }
-      return h('details', { open, onToggle: e => toggle(e.currentTarget.open), style: { minWidth: 0, maxWidth: '100%', fontSize: 12 } },
-        h('summary', { style: { cursor: 'pointer', color: available ? accent : muted.color } }, t('pick'), caption && ` · ${caption}`),
-        open && h('div', { style: { ...stack, padding: 12, maxHeight: '35vh', overflow: 'auto', border, borderRadius: 10 } },
-          h('div', { style: row }, data && t(data.state), button(t('refresh'), () => { setFailed(false); refresh() }, loading || saving)),
-          (loading || saving) && progress(), failed && alert(t('failed')), !data && !loading && alert(t('reload')),
-          data?.catalogError && alert(t('catalogError')), data && data.state !== 'connected' && t('setup'),
-          data?.accounts && h('div', null, h('div', { style: muted }, t('hint'), ' ', t('notice')),
-            !data.accounts.length && t('empty'), data.accounts.map(account => h(Account, { key: account.id, t, account, select, current: active, busy: busy || saving || loading })))))
+      function toggle() {
+        if (!open) switchTab(remote ? 'remote' : current?.provider === CHAT && showLocal ? 'chat' : 'other')
+        setOpen(!open)
+      }
+      async function choose(target, account = row, effort) {
+        if (blocked || inFlight.current || !target || !account || !provider || !findModel(account, target.id)) return
+        if (provider === REMOTE && !online) return
+        if (effort && highCost(effort) && effort !== selectedEffort && !window.confirm(t('cost'))) return
+        inFlight.current = true; setSaving(true); setError('')
+        let binding = false, bound = false
+        const oldId = local?.sessionAccountId
+        const getBinding = () => localApi('accounts?sessionId=' + encodeURIComponent(sessionId))
+        const bind = accountId => localApi('accounts', undefined, { action: 'select', sessionId, accountId })
+        const unchanged = () => {
+          const { current: latest, pending } = directory.store.getSnapshot()
+          return !pending && latest?.model === current?.model && latest?.provider === current?.provider && latest?.reasoningEffort === current?.reasoningEffort
+        }
+        try {
+          if (!unchanged()) throw new Error()
+          const preferred = current?.reasoningEffort
+          const retain = !highCost(preferred) && target.reasoning?.efforts?.some(l => l.id === preferred)
+          const reasoningEffort = effort ?? (retain ? preferred : target.reasoning?.defaultEffort)
+          if (provider === CHAT) {
+            // The local plugin owns session bindings. Never pass a gateway ID.
+            if (!account.configured || !slots.some(a => a.id === account.id)) throw new Error()
+            if (account.id !== oldId && current?.provider === CHAT && (highCost(preferred) || /--ctx-\d+k$/.test(current.model))) throw new Error('restricted')
+            if ((await getBinding()).sessionAccountId !== oldId || !unchanged()) throw new Error('binding')
+            if (account.id !== oldId) {
+              binding = true
+              bound = (await bind(account.id)).sessionAccountId === account.id
+              if (!bound || !unchanged()) throw new Error('binding')
+            }
+          }
+          const result = await directory.select({ provider, model: target.id, ...(reasoningEffort ? { reasoningEffort } : {}) })
+          if (!result.ok) throw new Error()
+          setPreview(account.id)
+        } catch (e) {
+          // There is no atomic two-service selection or unbind API. Compensate
+          // only a confirmed change that another window has not superseded.
+          let restored = false
+          if (bound && oldId && unchanged()) {
+            try {
+              const latest = await getBinding()
+              if (latest.sessionAccountId === account.id && unchanged()) restored = (await bind(oldId)).sessionAccountId === oldId
+            } catch { /* Keep explicit warning when restoration is uncertain. */ }
+          }
+          setError((binding || e?.message === 'binding') && !restored ? 'binding' : e?.message === 'restricted' ? 'restricted' : 'failed')
+        } finally { if (provider === CHAT) bump(); inFlight.current = false; setSaving(false) }
+      }
+      function pick(account) {
+        setPreview(account.id); setQuery(''); setError('')
+        // A click can switch accounts immediately only when the exact underlying
+        // provider + model is present. Otherwise it is a preview until model click.
+        if (busy || current?.provider !== provider || !selected || selected.provider !== account.provider || selected.id === account.id || highCost(current?.reasoningEffort)) return
+        const exact = account.models.find(m => nativeId(m) === nativeId(activeModel))
+        if (exact) void choose(exact, account)
+      }
+      const cell = (key, label, active, onClick, index, effort = false) => h('button', {
+        key, type: 'button', className: effort ? 'lrt-effort-button' : 'lrt-model-cell', title: label,
+        'aria-pressed': active, disabled: blocked, onClick,
+      }, orb(index + 1), h('span', { className: 'lrt-mini-label' }, label))
+      const tabButton = (id, label) => h('button', { type: 'button', className: 'lrt-model-cell', 'aria-pressed': tab === id,
+        disabled: saving, onClick: () => switchTab(id) }, label)
+      const info = (message, role = 'status') => h('p', { className: 'lrt-picker-info', role }, message)
+      const remoteTab = tab === 'remote'
+      return h(React.Fragment, null,
+        h('style', null, pickerCss),
+        h('button', { ref: trigger, type: 'button', className: 'lrt-picker-trigger', title, 'aria-label': title, onClick: toggle,
+          disabled: !!locked, 'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-offline': !!unavailable },
+          h('span', { className: 'lrt-trigger-model' }, remote && '☁ ', shortTitle),
+          selected && h('span', { className: 'lrt-trigger-account' }, '· ' + compact(selected.label)),
+          (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? t('unavailable') : quotaText(quota, now)), ' ▾'),
+        open && h(Portal, null, h('dialog', { ref: dialog, popover: 'manual', tabIndex: -1, className: 'lrt-picker-dialog lrt-picker-widget',
+          'aria-modal': false, 'aria-label': t('model'), onCancel: () => setOpen(false) },
+          h('div', { className: 'lrt-picker-shell' },
+            h('header', { className: 'lrt-picker-head' },
+              h('div', { className: 'lrt-picker-provider-tabs', role: 'group', 'aria-label': t('provider') },
+                showLocal && tabButton('chat', 'ChatGPT'), tabButton('other', t('other')), tabButton('remote', t('remote'))),
+              h('button', { className: 'lrt-icon', type: 'button', disabled: saving, 'aria-label': t('refresh'), title: t('refresh'),
+                onClick: () => { setError(''); refresh(); bump(); void load() } }, '↻'),
+              h('button', { className: 'lrt-icon', type: 'button', 'aria-label': t('close'), title: t('close'),
+                onClick: () => { setOpen(false); trigger.current?.focus() } }, '×')),
+            tab === 'other' && h('input', { className: 'lrt-input lrt-picker-search', value: query, placeholder: t('search'), 'aria-label': t('search'), onChange: e => setQuery(e.target.value) }),
+            busy && info(t('busy')), error && info(t(error), 'alert'),
+            (saving || (remoteTab && loading) || state.status === 'loading') && progress(),
+            h('div', { className: 'lrt-picker-list' },
+              remoteTab && h('div', { className: 'lrt-provider-status', 'data-live': online, role: 'status' }, data ? t(data.state) : loading ? t('starting') : t('reload'), !online && ` · ${t('setup')}`),
+              remoteTab && data?.catalogError && info(t('catalogError'), 'alert'),
+              remoteTab && online && !loading && !data.catalogError && !remotes.length && info(t('empty')),
+              tab === 'chat' && local?.failed && info(t('failed'), 'alert'),
+              tab === 'other' && rows.length > 0 && h('select', { className: 'lrt-input lrt-compact-provider', value: row?.id ?? '', disabled: saving,
+                'aria-label': t('provider'), onChange: e => { setPreview(e.target.value); setQuery(''); setError('') } },
+                !row && h('option', { value: '', disabled: true }, t('provider')),
+                rows.map(g => h('option', { key: g.id, value: g.id }, `${g.name || g.id} · ${t('local')}`))),
+              tab !== 'other' && rows.length > 0 && h(AccountCards, { rows, preview: row?.id, selected: selected?.id, pick, saving, t, now }),
+              row && !rowActive && tab !== 'other' && info(t('preview')),
+              (levels.length > 0 || variants.length > 1) && h('div', { className: 'lrt-efforts', role: 'group', 'aria-label': t('effort'), 'data-six': levels.length === 6 },
+                levels.map((level, index) => cell(level.id, level.id, selectedEffort === level.id, () => choose(model, row, level.id), index, true)),
+                variants.length > 1 && h('div', { className: 'lrt-context', role: 'group', 'aria-label': t('context') }, h('span', null, t('context')),
+                  variants.map((v, index) => cell(v.id, [size(v) ? `${size(v)}k` : '', nativeId(v) === baseId(v) && t('standard')].filter(Boolean).join(' · '),
+                    model.id === v.id, () => choose(v, row, current.reasoningEffort), index + 7, true)))),
+              models.length > 0 && h('div', { className: 'lrt-model-grid' }, models.map((m, index) => cell(m.id, display(m), !!model && baseId(model) === baseId(m), () => choose(m), index))),
+              (row || tab === 'other') && !models.length && state.status !== 'loading' && info(t('none')))))))
     }
     return {
       inject: ['slots', 'locale', 'modelDirectories'],
@@ -200,8 +611,8 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(ns, copy), 'LLM remote: locale')
         const t = ctx.locale.bind(ns)
         ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: ns, locale: ns, order: 43, label: () => t('title') }, () => h(Settings, { t })))
-        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({ name: 'conversation.composer.dock', id: ns, order: 5, locale: ns },
-          props => h(Picker, { key: props.sessionId, t, directory: ctx.modelDirectories.directoryFor(props.sessionId), useSession: props.useSession })))
+        ctx.slots.inject('conversation.input.model', () => ctx.slots.register({ name: 'conversation.input.model', priority: -110, locale: ns },
+          props => h(Picker, { ...props, key: props.sessionId, t, directory: ctx.modelDirectories.directoryFor(props.sessionId) })))
       },
     }
   },

@@ -4,7 +4,7 @@ import { createRemote, hasAttachments, provider, validPeer } from './adapter.js'
 export const name = 'dsh-llm-remote'
 export const inject = ['loader', 'connection', 'llm']
 
-export async function* remoteOnly(options, next) {
+export async function* guardRemoteAttachments(options, next) {
   if (options.provider === provider) {
     // DSH projects file/image blocks to text before adapter dispatch. Reject
     // the original blocks here, before local file paths can cross the bridge.
@@ -13,8 +13,8 @@ export async function* remoteOnly(options, next) {
       message: 'В истории чата есть вложения. Для удалённой модели начните чат без вложений.' } } }
     return
   }
-  yield { type: 'finish', reason: { kind: 'error', failure: { code: 'REMOTE_ONLY',
-    message: 'Включён режим «Только удалённые модели». Выберите удалённую модель под полем ввода или выключите туннель в настройках «LLM · Клиент».' } } }
+  // Explicit local routes are owned by their normal DSH adapters, even offline.
+  yield* next()
 }
 
 function loginUrl(raw) {
@@ -67,7 +67,7 @@ export function apply(ctx, config) {
 export async function mount(ctx, config = {}, start) {
   const { enabled = false, peer = '' } = config
   if (typeof enabled !== 'boolean' || !validPeer(peer)) throw new Error('Invalid remote LLM settings')
-  if (enabled) ctx.on('llm/stream', remoteOnly)
+  if (enabled) ctx.on('llm/stream', guardRemoteAttachments)
   const { LlmAdapter } = await ctx.loader.import('@deepseek-ai/dsh-llm')
   const bridge = enabled ? await start({ mode: 'remote', peer }) : undefined
   const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider))

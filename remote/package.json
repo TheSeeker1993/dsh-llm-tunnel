@@ -1,9 +1,9 @@
 {
   "name": "dsh-llm-remote",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Remote models over a private Tailscale connection to a DSH gateway.",
+  "description": "Unified local and remote model picker for DSH with a private Tailscale gateway.",
   "engines": { "dsh": "^0.3.0-rc.4" },
   "exports": {
     ".": "./index.js",
@@ -11,7 +11,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "adapter.js", "client.js", "bridge.js", "dsh-llm-tunnel.exe", "THIRD_PARTY_NOTICES.txt", "cordis.patch.yml", "locale/*.json", "icon.svg"],
+  "files": ["index.js", "adapter.js", "client.js", "bridge.js", "dsh-llm-tunnel.exe", "THIRD_PARTY_NOTICES.txt", "UI-NOTICE.md", "licenses/*", "cordis.patch.yml", "locale/*.json", "icon.svg"],
   "scripts": { "test": "node --check index.js && node --check client.js && node --test remote.test.js" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
