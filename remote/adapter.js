@@ -3,6 +3,10 @@ import { isIPv4 } from 'node:net'
 
 export const provider = 'llm-remote'
 
+// DSH's default child setting persists a pair, not an effort. Give just that
+// pair a stable, resolvable default; normal chats retain the original route.
+export const childKey = (id, effort) => effort ? `${id}--agent-effort-${effort}` : id
+
 export const hasAttachments = messages => messages.some(m => m.content.some(block =>
   block.type === 'image' || block.type === 'file' || block.attachment != null))
 
@@ -53,8 +57,8 @@ export function catalogFor(peer, accounts) {
   return { rows, routes }
 }
 
-export function createRemote(LlmAdapter, bridge, peer, changed) {
-  let cache, expires = 0, pending, disposed = false
+export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined) {
+  let cache, expires = 0, pending, disposed = false, epoch
   const available = () => !disposed && !!peer && bridge?.status().state === 'connected'
   function publish(next) {
     const before = cache?.rows ?? []
@@ -81,22 +85,57 @@ export function createRemote(LlmAdapter, bridge, peer, changed) {
       publish(undefined)
       throw new Error('Remote LLM is not connected. Check Settings → LLM · Client.')
     }
-    if (!force && cache && Date.now() < expires) return cache
-    // Independent cancellation for signalled calls; coalesce bulk GUI discovery.
-    if (signal) return fetchCatalog(signal)
-    pending ??= fetchCatalog().finally(() => { pending = undefined })
-    return pending
+    const status=bridge.status()
+    if (epoch!==status.epoch) {
+      epoch=status.epoch;pending?.controller.abort();pending=undefined;publish(undefined)
+    }
+    // During saturation the UI can display the last snapshot for this channel.
+    // New dispatches still revalidate against a fresh catalog after expiry.
+    if (cache && ((!force && Date.now()<expires) || (force && status.active>=status.limit))) return cache
+    if (!pending) {
+      const current={controller:new AbortController(),readers:0}
+      pending=current
+      current.promise=fetchCatalog(current.controller.signal).finally(()=>{if(pending===current) pending=undefined})
+    }
+    const task=pending
+    task.readers++
+    let abort
+    try {
+      if (!signal) return await task.promise
+      const canceled=new Promise((_,reject)=>{
+        abort=()=>reject(signal.reason)
+        signal.addEventListener('abort',abort,{once:true})
+        if (signal.aborted) abort()
+      })
+      return await Promise.race([task.promise,canceled])
+    } finally {
+      if (abort) signal.removeEventListener('abort',abort)
+      if (!--task.readers && pending===task) { pending=undefined;task.controller.abort() }
+    }
   }
   async function exact(route, key, signal) {
     if (route !== provider) throw new Error('Wrong remote provider')
-    const entry = (await read(signal)).routes.get(key)
+    const alias = /^(remote-[a-f0-9]{64})--agent-effort-([a-zA-Z0-9_-]{1,64})$/.exec(key)
+    const entry = (await read(signal)).routes.get(alias ? alias[1] : key)
     if (!entry) throw new Error('Remote account or model unavailable. Select it again.')
+    if (alias) {
+      const {reasoning}=entry.info
+      if (!reasoning?.efforts.some(e=>e.id===alias[2])) throw new Error('Agent effort unavailable')
+      return {...entry,info:{...entry.info,id:key,name:`${entry.info.name} · ${alias[2]} · Subagents`,reasoning:{...reasoning,defaultEffort:alias[2]}},childEffort:alias[2]}
+    }
     return entry
   }
   const adapter = new class extends LlmAdapter {
     providerInfo() { return { id: provider, name: 'LLM · Tailscale' } }
     async listModels() {
-      try { return Array.from((await read()).routes.values(), entry => entry.info) }
+      try {
+        const models=Array.from((await read()).routes.values(), entry => entry.info)
+        try {
+          const child=childDefault()
+          if (child?.provider===provider && child.model.includes('--agent-effort-')) models.push((await exact(provider,child.model)).info)
+        } catch { /* A missing child route must not hide other accounts. */ }
+        return models
+      }
       catch { return [] } // An offline gateway must not break other providers' pickers.
     }
     async resolveModel(route, key, signal) { return (await exact(route, key, signal)).info }
@@ -119,7 +158,8 @@ export function createRemote(LlmAdapter, bridge, peer, changed) {
         }
         return { ...message, source }
       })
-      yield* bridge.stream(entry.accountId, { ...options, messages, provider: entry.upstream, model: entry.original })
+      const reasoningEffort=options.reasoningEffort ?? entry.childEffort
+      yield* bridge.stream(entry.accountId, { ...options, ...(reasoningEffort && {reasoningEffort}), messages, provider: entry.upstream, model: entry.original })
     }
   }()
   return { adapter, read, available, close() { disposed = true; cache = undefined; return bridge?.close() } }

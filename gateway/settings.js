@@ -31,8 +31,8 @@ function parseSettings({ enabled, peer, allowedProviders }) {
 
 function snapshot(bridge) {
   if (!bridge) return { state: 'closed' }
-  const { state, ip, message, url } = bridge.status()
-  const status = { state, ip, message }
+  const { state, ip, message, url, active, queued, limit } = bridge.status()
+  const status = { state, ip, message, active, queued, limit }
   if (state === 'login' && typeof url === 'string' && /^https:\/\/login\.tailscale\.com\//.test(url)) status.url = url
   return status
 }

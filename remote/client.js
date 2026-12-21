@@ -59,7 +59,19 @@ window.__ModuleLoader__.load({
         help: 'Для первого входа включите туннель, оставьте поле пустым и нажмите «Сохранить». Войдите в Tailscale, передайте свой IP администратору шлюза, укажите здесь IP шлюза и сохраните ещё раз.',
         where: 'В чате нажмите на модель под полем сообщения → «Удалённые модели».', unavailable: 'Недоступно',
         warning: 'Локальные модели работают напрямую с этого компьютера. Удалённые — только через шлюз, без автоматического переключения.',
-        notice: 'Шлюз получает историю, результаты инструментов, код и изображения. Изображения сохраняются на рабочем ПК. Для других файлов передаётся путь к копии для домашних инструментов.',
+        notice: 'Шлюз получает историю, результаты инструментов, код и изображения. Начиная с версии 1.2.1 шлюз очищает временные копии изображений после запроса. Для других файлов передаётся путь к копии для домашних инструментов.',
+        running: 'Запросы', queued: 'В очереди', capacity: 'Лимит одновременных запросов',
+        agents: 'Субагенты', agentsHint: 'Во всех чатах новые независимые субагенты (subagent) будут использовать эту модель, если ведущий не указал другую. Не меняет основной чат, уже запущенных агентов и ответвления (fork).',
+        agentDefault: 'По умолчанию', agentAccount: 'Удалённый аккаунт', agentModel: 'Модель и контекст', agentEffort: 'Как у модели',
+        agentNone: 'Не задано в туннеле', agentSave: 'Сохранить по умолчанию', agentOff: 'Убрать выбор по умолчанию',
+        agentAllowed: 'Явный выбор ведущим агентом', agentAllow: 'Разрешить ведущему', agentRemove: 'Убрать',
+        agentExplain: 'Добавление пары включит явный выбор во всех чатах. Ведущий сможет выбирать только разрешённые в DSH пары «аккаунт + модель» и любые их уровни рассуждений, в том числе с повышенным расходом.',
+        agentLimit: 'Достигнут лимит в 64 пары. Сначала уберите ненужную пару.', agentDuplicate: 'Уже разрешено',
+        agentClear: 'Отключить настройки субагентов туннеля', agentConfirm: 'Убрать модель по умолчанию и все разрешения субагентов, заданные в туннеле?',
+        agentsConflict: 'Настройки субагентов в DSH изменились. Обновите страницу и проверьте выбор.',
+        agentsFailed: 'Сохранение не подтверждено. Обновите настройки и проверьте доступность выбранной модели.',
+        agentsOffline: 'Для выбора модели подключите шлюз. Отключить настройки туннеля можно без подключения.',
+        agentsUnavailable: 'Настройки субагентов в DSH недоступны.',
         newChats: 'По умолчанию для новых чатов', defaultFailed: 'Не удалось сохранить модель для новых чатов.',
         model: 'Выбрать модель', local: 'Локально', other: 'Другие', remote: 'Удалённые модели', search: 'Поиск модели', close: 'Закрыть',
         context: 'Окно контекста', standard: 'База', effort: 'Рассуждения', busy: 'Модель можно сменить после завершения работы.',
@@ -88,7 +100,19 @@ window.__ModuleLoader__.load({
         help: 'For first sign-in enable the tunnel, leave the address blank and click Save. Sign in to Tailscale, give your IP to the gateway administrator, then enter the gateway IP here and save again.',
         where: 'Open the model selector below the composer → Remote models.', unavailable: 'Unavailable',
         warning: 'Local models connect directly. Remote models use only the gateway, without automatic fallback.',
-        notice: 'The gateway receives history, tool results, code and images. Images are stored there. Other files share a read-only path for home tools.',
+        notice: 'The gateway receives history, tool results, code and images. Gateway 1.2.1 and later clean up temporary images after the request. Other files share a read-only path for home tools.',
+        running: 'Requests', queued: 'Queued', capacity: 'Concurrent request limit',
+        agents: 'Subagents', agentsHint: 'In all chats, new independent subagents use this model unless the lead specifies another. Does not change the main chat, existing agents or forks.',
+        agentDefault: 'Default', agentAccount: 'Remote account', agentModel: 'Model and context', agentEffort: 'Model default',
+        agentNone: 'Not set by the tunnel', agentSave: 'Save as default', agentOff: 'Remove default',
+        agentAllowed: 'Explicit choices for the lead agent', agentAllow: 'Allow for lead', agentRemove: 'Remove',
+        agentExplain: 'Adding a pair enables explicit selection in all chats. The lead can choose only account and model pairs allowed in DSH, with any of their supported reasoning efforts, including high-cost modes.',
+        agentLimit: '64 pairs allowed. Remove one before adding another.', agentDuplicate: 'Already allowed',
+        agentClear: 'Disable tunnel subagent settings', agentConfirm: 'Remove the default model and all subagent permissions set by the tunnel?',
+        agentsConflict: 'DSH subagent settings have changed. Reload the page and review the selection.',
+        agentsFailed: 'Save not confirmed. Refresh settings and verify the selected model is available.',
+        agentsOffline: 'Connect the gateway to choose a model. Tunnel settings can be disabled while offline.',
+        agentsUnavailable: 'DSH subagent settings are unavailable.',
         newChats: 'Default for new chats', defaultFailed: 'Could not save the default for new chats.',
         model: 'Select model', local: 'Local', other: 'Other', remote: 'Remote models', search: 'Find a model', close: 'Close',
         context: 'Context', standard: 'default', effort: 'Reasoning', busy: 'Wait until generation stops to switch models.',
@@ -117,7 +141,19 @@ window.__ModuleLoader__.load({
         help: '首次登录请启用隧道，地址留空并保存。登录 Tailscale，将本机 IP 告知网关管理员，再输入网关 IP 并保存。',
         where: '在输入框下方点击模型 → 远程模型。', unavailable: '不可用',
         warning: '本地模型直接连接。远程模型只能通过网关访问，不自动切换。',
-        notice: '网关接收历史、工具结果、代码和图片，并保存图片。其他文件仅提供供本地工具使用的只读路径。',
+        notice: '网关接收历史、工具结果、代码和图片。网关 1.2.1 及以上版本会在请求结束后清理临时图片。其他文件仅提供供本地工具使用的只读路径。',
+        running: '运行中的请求', queued: '排队中', capacity: '并发请求上限',
+        agents: '子智能体', agentsHint: '适用于所有会话中新建的独立子智能体（subagent），除非主智能体另行指定。不更改主会话、已启动的智能体或分支（fork）。',
+        agentDefault: '默认模型', agentAccount: '远程账号', agentModel: '模型和上下文', agentEffort: '模型默认值',
+        agentNone: '隧道未设置', agentSave: '保存为默认模型', agentOff: '移除默认模型',
+        agentAllowed: '允许主智能体显式选择', agentAllow: '允许主智能体选择', agentRemove: '移除',
+        agentExplain: '添加组合会在所有会话中启用显式选择。主智能体只能选择 DSH 允许的账号和模型组合，可使用任意受支持的推理强度，包括高消耗模式。',
+        agentLimit: '最多允许 64 个组合，请先移除一个。', agentDuplicate: '已允许',
+        agentClear: '停用隧道子智能体设置', agentConfirm: '移除隧道设置的默认模型和所有子智能体授权？',
+        agentsConflict: 'DSH 子智能体设置已更改。请重新加载页面并检查选择。',
+        agentsFailed: '未确认保存。请刷新设置并检查所选模型是否可用。',
+        agentsOffline: '连接网关后可选择模型。离线时仍可停用隧道设置。',
+        agentsUnavailable: 'DSH 子智能体设置不可用。',
         newChats: '新会话默认模型', defaultFailed: '无法保存新会话默认模型。',
         model: '选择模型', local: '本地', other: '其他', remote: '远程模型', search: '搜索模型', close: '关闭',
         context: '上下文', standard: '默认', effort: '推理强度', busy: '生成期间无法切换模型。',
@@ -169,24 +205,29 @@ window.__ModuleLoader__.load({
       const catalogSeen = useRef(null)
       useEffect(() => {
         const controller = new AbortController()
-        let timer
+        let timer, nextCatalog=0
         async function poll(first) {
           if (first) setLoading(true)
           try {
-            let result = await request(open ? '?accounts' + (first ? '&refresh' : '') : '', controller.signal)
-            // On resume populate the trigger once; a reconnect invalidates its old quota.
-            if (!settings && !open && watch && result.state === 'connected' && catalogSeen.current !== result.nonce) {
+            // Poll counters independently of the more expensive account catalog.
+            const withCatalog=open && Date.now()>=nextCatalog
+            let result = await request(withCatalog ? '?accounts' + (first ? '&refresh' : '') : '', controller.signal)
+            if (!settings && !withCatalog && watch && result.state === 'connected' && catalogSeen.current !== result.nonce) {
               result = await request('?accounts', controller.signal)
             }
-            if (!controller.signal.aborted && (result.accounts || result.state !== 'connected')) catalogSeen.current = result.accounts ? result.nonce : null
-            if (!controller.signal.aborted) setData(old => !result.accounts && !result.catalogError && !open && !settings && result.state === 'connected' && old?.nonce === result.nonce
+            if (!controller.signal.aborted && (result.accounts || result.catalogError || result.state !== 'connected')) {
+              const connected=result.state==='connected'
+              catalogSeen.current=connected ? result.nonce : null
+              nextCatalog=connected ? Date.now()+20000 : 0
+            }
+            if (!controller.signal.aborted) setData(old => !result.accounts && !result.catalogError && !settings && result.state === 'connected' && old?.nonce === result.nonce
               ? { ...result, accounts: old.accounts, catalogError: old.catalogError, updatedAt:old.updatedAt } : { ...result, updatedAt:result.accounts ? Date.now() : null })
           } catch {
             if (!controller.signal.aborted) { catalogSeen.current = null; setData(null) }
           } finally {
             if (!controller.signal.aborted) {
               setLoading(false)
-              if (settings || open || watch) timer = setTimeout(poll, settings ? 3000 : open ? 20000 : 10000)
+              if (settings || open || watch) timer = setTimeout(poll, settings || open ? 3000 : 10000)
             }
           }
         }
@@ -197,11 +238,120 @@ window.__ModuleLoader__.load({
         setData(old => old && old.nonce === data?.nonce ? {...old,defaultModel} : old)
         refresh()
       }
-      return { data, loading, refresh, savedDefault }
+      function savedAgents(agentPolicy) {
+        setData(old => old && old.nonce === data?.nonce ? {...old,agentPolicy} : old)
+        refresh()
+      }
+      return { data, loading, refresh, savedDefault, savedAgents }
+    }
+
+    function Activity({ data, t }) {
+      if (data?.state !== 'connected' || ![data.active,data.limit,data.queued].every(n=>Number.isSafeInteger(n) && n>=0) || !data.limit) return null
+      return h('div',{style:{...row,...muted,fontSize:12,fontVariantNumeric:'tabular-nums'}},
+        h('span',{title:t('capacity')}, `${t('running')}: ${data.active} / ${data.limit}`),
+        h('span',{style:data.queued ? {color:accent} : undefined},`${t('queued')}: ${data.queued}`))
+    }
+
+    const agentModelLabel = m => [display(m),size(m) ? `${size(m)}k` : ''].filter(Boolean).join(' · ')
+    const agentAccountLabel = a => `${a.label} · ${a.provider}`
+    function AgentSettings({ t, data, busy, onSaved, onRefresh, setBusy }) {
+      const { nonce, agentPolicy:policy } = data
+      const online = data.state === 'connected'
+      const [catalog,setCatalog] = useState(null), [revision,reload] = React.useReducer(n=>n+1,0)
+      const [selection,select] = useState(null), [feedback,notify] = useState('')
+      const [saving,setSaving] = useState(false), writing = useRef(null)
+      useEffect(()=>()=>{ writing.current?.abort() },[])
+      useEffect(()=>{
+        setCatalog(null)
+        if (!online) return
+        const c=new AbortController()
+        request(revision ? '?accounts&refresh' : '?accounts',c.signal).then(result=>{
+          if (c.signal.aborted) return
+          if (result.nonce !== nonce || result.state!=='connected' || !Array.isArray(result.accounts) || result.catalogError) throw Error()
+          setCatalog(result.accounts.filter(a=>a.models?.length))
+        }).catch(()=>{if(!c.signal.aborted) setCatalog(false)})
+        return ()=>c.abort()
+      },[nonce,online,revision])
+      const loading=online && catalog===null, rows=online && catalog || []
+      const {defaultModel,allowed}=policy
+      const locate=id=>rows.find(a=>findModel(a,id))
+      function description(route) {
+        if (!route) return t('agentNone')
+        const a=locate(route.model), m=findModel(a,route.model)
+        return [a ? agentAccountLabel(a) : `${t('unavailable')} · …${route.model.slice(-10)}`,m && agentModelLabel(m), route.reasoningEffort].filter(Boolean).join(' · ')
+      }
+      const draft=selection?.revision===policy.revision ? selection : null
+      const account=draft ? rows.find(a=>a.id===draft.accountId) : locate(defaultModel?.model)
+      const model=findModel(account,draft ? draft.model : defaultModel?.model)
+      const effort=(draft ? draft.effort : defaultModel?.reasoningEffort) || ''
+      const models=[...(account?.models??[])].sort((a,b)=>modelRank(a)-modelRank(b) || baseId(a).localeCompare(baseId(b)) || size(a)-size(b))
+      const efforts=model?.reasoning?.efforts ?? []
+      const invalidEffort=!!effort && !supports(model,effort)
+      const chosen=model && {provider:REMOTE,model:model.id}
+      const duplicate=chosen && allowed.some(r=>r.model===chosen.model)
+      const alreadyDefault=chosen && chosen.model===defaultModel?.model && effort===(defaultModel?.reasoningEffort||'')
+      const blocked=busy || saving || !nonce, readOnly=blocked || !!policy.conflict, locked=readOnly || !online || loading
+      const hasSettings=!!defaultModel || allowed.length>0
+      function choose(accountId,model='',effort='') {
+        notify(''); select({revision:policy.revision,accountId,model,effort})
+      }
+      async function save(nextDefault,nextAllowed,clear=false) {
+        const removing=(!nextDefault || nextDefault===defaultModel) && nextAllowed.every(route=>allowed.includes(route))
+        if (blocked || writing.current || (!clear && (removing ? readOnly : locked))) return
+        if (clear && !window.confirm(t('agentConfirm'))) return
+        if (!clear && nextDefault!==defaultModel) {
+          const cost=nextDefault && (nextDefault.reasoningEffort || model?.reasoning?.defaultEffort)
+          if (highCost(cost) && !window.confirm(t(cost==='persistent'?'persistentCost':'cost'))) return
+        }
+        const c=writing.current=new AbortController()
+        setSaving(true); setBusy(true); notify('')
+        try {
+          const agentPolicy={defaultModel:nextDefault,allowed:nextAllowed,revision:policy.revision}
+          const result=await request('',c.signal,{action:'agents',agentPolicy},nonce)
+          if (c.signal.aborted) return
+          if (!Array.isArray(result.agentPolicy?.allowed) || typeof result.agentPolicy.revision!=='string') throw Error()
+          select(!clear && draft ? {...draft,revision:result.agentPolicy.revision} : null)
+          onSaved(result.agentPolicy); notify('saved')
+        } catch { if(!c.signal.aborted){ notify('agentsFailed'); onRefresh() } }
+        finally { writing.current=null; if(!c.signal.aborted) setSaving(false); setBusy(false) }
+      }
+      function fieldSelect(label,value,change,options,disabled,placeholder,optional=false) {
+        return h('label',{style:{...stack,gap:4}},t(label),h('select',{value,disabled:locked || disabled,style:{...field,minWidth:0,width:'100%'},onChange:e=>change(e.target.value)},
+          h('option',{value:'',disabled:!optional},placeholder), options.map(([key,text])=>h('option',{key,value:key},text))))
+      }
+      const line={...row,justifyContent:'space-between'}, item={flex:'1 1 200px',minWidth:0}
+      const refresh=()=>{notify('');reload();onRefresh()}
+      return h('section',{style:{...stack,borderTop:border,paddingTop:14},'aria-label':t('agents')},
+        h('div',{style:line},h('h3',{style:{fontSize:15,margin:0}},t('agents')),button(t('refresh'),refresh,blocked||loading)),
+        h('div',{style:muted},t('agentsHint')),
+        policy.conflict && alert(t('agentsConflict')),
+        !online && h('span',{style:muted},t('agentsOffline')),
+        (loading || saving) && progress(), online && catalog===false && alert(t('catalogError')),
+        online && Array.isArray(catalog) && !rows.length && h('span',null,t('empty')),
+        h('div',{style:{...line,border,borderRadius:10,padding:10}},
+          h('div',{style:item},h('strong',null,t('agentDefault')),h('div',null,description(defaultModel))),
+          defaultModel && button(t('agentOff'),()=>save(null,allowed),readOnly)),
+        rows.length>0 && h(React.Fragment,null,
+          h('div',{style:{...stack,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,180px),1fr))'}},
+            fieldSelect('agentAccount',account?.id??'',id=>choose(id),rows.map(a=>[a.id,agentAccountLabel(a)]),false,'—'),
+            fieldSelect('agentModel',model?.id??'',id=>choose(account.id,id),models.map(m=>[m.id,agentModelLabel(m)]),!account,t('model')),
+            fieldSelect('effort',effort,id=>choose(account.id,model.id,id),[...(invalidEffort ? [[effort,`${effort} · ${t('unavailable')}`]] : []),...efforts.map(e=>[e.id,e.name||e.id])],!model||(!efforts.length && !invalidEffort),t('agentEffort'),true)),
+          invalidEffort && alert(t('mismatch')),
+          model && baseId(model)!==nativeId(model) && h('span',{style:muted},t('bigger')),
+          highCost(effort||model?.reasoning?.defaultEffort) && h('span',{style:muted},t('more')),
+          h('div',{style:row},button(t('agentSave'),()=>save({...chosen,...(effort && {reasoningEffort:effort})},allowed),locked||!chosen||invalidEffort||alreadyDefault,true))),
+        h('strong',null,t('agentAllowed')),h('span',{style:muted},t('agentExplain')),
+        rows.length>0 && h('div',{style:row},button(t(duplicate?'agentDuplicate':'agentAllow'),()=>save(defaultModel,[...allowed,chosen]),locked||!chosen||duplicate||allowed.length>=64)),
+        allowed.length>=64 && h('span',{style:muted},t('agentLimit')),
+        allowed.map(route=>h('div',{key:route.model,style:line},h('span',{style:item},description(route)),
+          button(t('agentRemove'),()=>save(defaultModel,allowed.filter(r=>r.model!==route.model)),readOnly))),
+        hasSettings && h('div',{style:row},button(t('agentClear'),()=>save(null,[],true),blocked)),
+        feedback==='saved' ? h('span',{role:'status'},t('saved')) : feedback && alert(t(feedback)))
     }
 
     function Settings({ t }) {
-      const { data, loading, refresh, savedDefault } = useSnapshot(false, true)
+      const { data, loading, refresh, savedDefault, savedAgents } = useSnapshot(false, true)
+      const [agentBusy,setAgentBusy] = useState(false)
       const [draft, setDraft] = useState(null), [saving, setSaving] = useState(false), [feedback, setFeedback] = useState('')
       const controller = useRef(null)
       useEffect(() => () => controller.current?.abort(), [])
@@ -238,16 +388,19 @@ window.__ModuleLoader__.load({
         (saving || loading) && progress(), !data && !loading && alert(t('reload')),
         data && h('div', { style: stack },
           h('div', { role: 'status' }, t('status'), ': ', h('b', null, t(data.state)), data.message && ` · ${data.message}`),
+          h(Activity,{data,t}),
           data.ip && h('div', null, t('ip'), ': ', h('code', { style: { userSelect: 'all' } }, data.ip)),
           data.url && h('a', { href: data.url, target: '_blank', rel: 'noopener noreferrer', style: { color: accent } }, t('loginLink'))),
         current && h('div', { style: stack },
           h('strong', { style: { borderLeft: '3px solid var(--dsw-alias-state-warn-primary)', paddingLeft: 10 } }, t('warning')),
           h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving, checked: current.enabled, onChange: e => change({ enabled: e.target.checked }) }), t('enabled')),
-          data?.defaultModel && h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving, checked:true, onChange:clearDefault }), t('newChats')),
+          data?.defaultModel && h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving || agentBusy, checked:true, onChange:clearDefault }), t('newChats')),
           h('label', { style: stack }, t('peer'), h('input', { style: field, autoComplete: 'off', disabled: saving, value: current.peer, placeholder: '100.64.0.1', onChange: e => change({ peer: e.target.value }) })),
           h('div', { style: muted }, t('help')),
-          h('div', { style: row }, button(t('save'), save, saving || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
+          h('div', { style: row }, button(t('save'), save, saving || agentBusy || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
           feedback && feedback !== 'saved' && alert(t(feedback))),
+        data && (data.agentPolicy ? h(AgentSettings,{key:data.nonce,data,t,busy:saving,setBusy:setAgentBusy,onSaved:savedAgents,onRefresh:refresh})
+          : h('div',{style:muted},t('agentsUnavailable'))),
         h('div', { style: { borderTop: border, paddingTop: 12 } }, h('strong', null, t('where')), ' ', t('hint'), ' ', t('notice')))
     }
 
@@ -803,6 +956,7 @@ window.__ModuleLoader__.load({
             (saving || (remoteTab && loading) || state.status === 'loading') && progress(),
             h('div', { className: 'lrt-picker-list' },
               remoteTab && !online && h('div', { className: 'lrt-provider-status', role: 'status' }, data ? t(data.state) : loading ? t('starting') : t('reload'), ` · ${t('setup')}`),
+              remoteTab && h(Activity,{data,t}),
               remoteTab && data?.catalogError && info(t('catalogError'), 'alert'),
               remoteTab && online && !loading && !data.catalogError && !remotes.length && info(t('empty')),
               tab === 'chat' && local?.failed && info(t('failed'), 'alert'),

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { installDefaults } from './defaults.js'
+import { installAgentPreferences } from './agents.js'
 import { createRemote, hasAttachments, provider, validPeer } from './adapter.js'
 
 export const name = 'dsh-llm-remote'
@@ -31,7 +32,7 @@ const json = (body, status = 200) => Response.json(body, { status, headers: { 'c
 
 // Exact Connection Fetch routes are served to the authenticated DSH owner.
 // A per-activation nonce also rejects stale settings tabs and cross-site forms.
-export function settingsRoute(ctx, config, bridge, remote, prefs) {
+export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
   const nonce = randomBytes(32).toString('hex')
   const entry = ctx.fiber.entry
   return {
@@ -42,6 +43,10 @@ export function settingsRoute(ctx, config, bridge, remote, prefs) {
           return json({ error: 'reload' }, 403)
         }
         const body = await request.json().catch(() => null)
+        if (body?.action==='agents') {
+          try { return json({agentPolicy:await agents.save(body.agentPolicy,request.signal)}) }
+          catch { return json({error:'agentsFailed'},409) }
+        }
         if (body?.action==='default') {
           try { return json({defaultModel:await prefs.save(body.defaultModel)}) }
           catch { return json({error:'defaultFailed'},409) }
@@ -71,9 +76,9 @@ export function settingsRoute(ctx, config, bridge, remote, prefs) {
         try { accounts = (await remote.read(request.signal, query.has('refresh'))).rows }
         catch { catalogError = true }
       }
-      const { state, ip, url, message } = bridge?.status() ?? { state: 'disabled' }
+      const { state, ip, url, message, active, queued, limit } = bridge?.status() ?? { state: 'disabled' }
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
-        message, accounts: state === 'connected' ? accounts : undefined, catalogError })
+        message, active, queued, limit, agentPolicy:agents?.get()??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
   }
 }
@@ -88,9 +93,11 @@ export async function mount(ctx, config = {}, start) {
   const prefs = ctx.storageDomain ? await installDefaults(ctx) : undefined
   const { LlmAdapter } = await ctx.loader.import('@deepseek-ai/dsh-llm')
   const bridge = enabled ? await start({ mode: 'remote', peer }) : undefined
-  const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider))
+  const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
+    () => ctx.get('subagentModelSelection')?.defaultRoute())
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
-  ctx.connection.fetch.register(settingsRoute(ctx, { enabled, peer }, bridge, remote,prefs))
+  const agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined
+  ctx.connection.fetch.register(settingsRoute(ctx, { enabled, peer }, bridge, remote,prefs,agents))
   if (enabled && peer) ctx.llm.registerAdapter([provider], remote.adapter)
 }
