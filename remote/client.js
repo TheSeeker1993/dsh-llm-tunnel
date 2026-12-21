@@ -59,9 +59,17 @@ window.__ModuleLoader__.load({
         help: 'Для первого входа включите туннель, оставьте поле пустым и нажмите «Сохранить». Войдите в Tailscale, передайте свой IP администратору шлюза, укажите здесь IP шлюза и сохраните ещё раз.',
         where: 'В чате нажмите на модель под полем сообщения → «Удалённые модели».', unavailable: 'Недоступно',
         warning: 'Локальные модели работают напрямую с этого компьютера. Удалённые — только через шлюз, без автоматического переключения.',
-        notice: 'При выборе удалённой модели история и данные инструментов передаются шлюзу. Вложения не поддерживаются.',
+        notice: 'Шлюз получает историю, результаты инструментов, код и изображения. Изображения сохраняются на рабочем ПК. Для других файлов передаётся путь к копии для домашних инструментов.',
+        newChats: 'По умолчанию для новых чатов', defaultFailed: 'Не удалось сохранить модель для новых чатов.',
         model: 'Выбрать модель', local: 'Локально', other: 'Другие', remote: 'Удалённые модели', search: 'Поиск модели', close: 'Закрыть',
-        context: 'Контекст', standard: 'по умолчанию', effort: 'Рассуждения', busy: 'Во время ответа сменить модель нельзя.',
+        context: 'Окно контекста', standard: 'База', effort: 'Рассуждения', busy: 'Модель можно сменить после завершения работы.',
+        persistent: 'Глубокий анализ (Persistent)', more: 'Больше токенов', bigger: 'Большой контекст может быстрее расходовать лимит.',
+        persistentCost: 'Включить Persistent? Оба компьютера должны оставаться включёнными. Расход токенов может значительно вырасти.',
+        creditCount: 'Сбросы', full: 'Полный сброс', until: 'До', noExpiry: 'Без срока', cancel: 'Отмена', next: 'Продолжить', spend: 'Потратить сброс',
+        first: 'Сбросить лимиты этого аккаунта?', final: 'Будет потрачен один сброс. Это действие нельзя отменить.',
+        resetFailed: 'Сброс недоступен. Обновите список.', unknown: 'Результат не подтверждён. Проверьте лимиты и баланс сбросов, не повторяйте действие.',
+        resetDone: 'Лимиты сброшены.', nothing: 'Сбрасывать нечего.', noCredit: 'Сброс недоступен или уже использован.',
+        day: 'дн.', hour: 'ч', minute: 'мин', updated: 'Обновлено', mismatch: 'Эта модель не поддерживает выбранные параметры. Измените их либо выберите другую модель.',
         preview: 'Нажмите на модель, чтобы применить выбор.', account: 'Аккаунты', provider: 'Провайдер', none: 'Нет доступных моделей',
         cost: 'Этот режим повышает расход лимита. Продолжить?', binding: 'Привязка аккаунта могла измениться. Проверьте её перед отправкой.',
         restricted: 'Перед сменой локального аккаунта верните стандартное окно контекста и обычный уровень рассуждений.',
@@ -73,16 +81,24 @@ window.__ModuleLoader__.load({
         hint: 'Выберите аккаунт, затем модель для этого чата.',
         empty: 'Шлюз не предоставил моделей.', catalogError: 'Не удалось получить каталог. Проверьте соединение и разрешения шлюза.',
         failed: 'Модель не выбрана. Обновите каталог и проверьте состояние чата.', active: 'Выбрано', noQuota: 'Нет данных о лимитах',
-        remaining: 'Осталось', reset: 'Сброс', setup: 'Настройки → LLM · Клиент',
+        remaining: 'Остаётся', reset: 'Сброс', setup: 'Настройки → LLM · Клиент', using: 'Используется',
       },
       en: {
         title: 'LLM · Client', enabled: 'Enable Tailscale tunnel', peer: 'Gateway Tailscale IPv4',
         help: 'For first sign-in enable the tunnel, leave the address blank and click Save. Sign in to Tailscale, give your IP to the gateway administrator, then enter the gateway IP here and save again.',
         where: 'Open the model selector below the composer → Remote models.', unavailable: 'Unavailable',
         warning: 'Local models connect directly. Remote models use only the gateway, without automatic fallback.',
-        notice: 'Selecting a remote model sends history and tool data to the gateway. Attachments are not supported.',
+        notice: 'The gateway receives history, tool results, code and images. Images are stored there. Other files share a read-only path for home tools.',
+        newChats: 'Default for new chats', defaultFailed: 'Could not save the default for new chats.',
         model: 'Select model', local: 'Local', other: 'Other', remote: 'Remote models', search: 'Find a model', close: 'Close',
         context: 'Context', standard: 'default', effort: 'Reasoning', busy: 'Wait until generation stops to switch models.',
+        persistent: 'Deep analysis (Persistent)', more: 'More tokens', bigger: 'Larger contexts can use quota faster.',
+        persistentCost: 'Enable Persistent? Keep both computers running. Token usage may rise significantly.',
+        creditCount: 'Resets', full: 'Full reset', until: 'Until', noExpiry: 'No expiry', cancel: 'Cancel', next: 'Continue', spend: 'Spend reset',
+        first: 'Reset limits for this account?', final: 'This spends one reset and cannot be undone.',
+        resetFailed: 'Reset unavailable. Refresh the list.', unknown: 'Result unknown. Check quotas and remaining resets. Do not retry.',
+        resetDone: 'Limits reset.', nothing: 'Nothing to reset.', noCredit: 'Reset unavailable or already used.',
+        day: 'd', hour: 'h', minute: 'min', updated: 'Updated', using: 'In use', mismatch: 'This model does not support your settings. Change them or choose another model.',
         preview: 'Click a model to apply the selection.', account: 'Accounts', provider: 'Provider', none: 'No models available',
         cost: 'This effort increases quota usage. Continue?', binding: 'Account binding may have changed. Check it before sending.',
         restricted: 'Restore the default context window and normal reasoning before switching local accounts.',
@@ -101,9 +117,17 @@ window.__ModuleLoader__.load({
         help: '首次登录请启用隧道，地址留空并保存。登录 Tailscale，将本机 IP 告知网关管理员，再输入网关 IP 并保存。',
         where: '在输入框下方点击模型 → 远程模型。', unavailable: '不可用',
         warning: '本地模型直接连接。远程模型只能通过网关访问，不自动切换。',
-        notice: '远程模型会将历史和工具数据发送至网关。不支持附件。',
+        notice: '网关接收历史、工具结果、代码和图片，并保存图片。其他文件仅提供供本地工具使用的只读路径。',
+        newChats: '新会话默认模型', defaultFailed: '无法保存新会话默认模型。',
         model: '选择模型', local: '本地', other: '其他', remote: '远程模型', search: '搜索模型', close: '关闭',
         context: '上下文', standard: '默认', effort: '推理强度', busy: '生成期间无法切换模型。',
+        persistent: '深度分析 (Persistent)', more: '更多令牌', bigger: '更大的上下文会加快配额消耗。',
+        persistentCost: '启用 Persistent？两台计算机均需保持运行。令牌消耗可能显著增加。',
+        creditCount: '重置次数', full: '完全重置', until: '截止', noExpiry: '永不过期', cancel: '取消', next: '继续', spend: '消耗一次重置',
+        first: '重置此账号的额度？', final: '此操作将消耗一次重置，且不可撤销。',
+        resetFailed: '重置不可用，请刷新列表。', unknown: '结果未确认，请核对配额和剩余次数，不要重试。',
+        resetDone: '配额已重置。', nothing: '无需重置。', noCredit: '重置不可用或已使用。',
+        day: '天', hour: '小时', minute: '分钟', updated: '已更新', using: '使用中', mismatch: '此模型不支持所选参数，请调整设置或选择其他模型。',
         preview: '点击模型以应用选择。', account: '账号', provider: '提供商', none: '暂无可用模型',
         cost: '此模式会消耗更多配额，继续吗？', binding: '账号绑定可能已更改，发送前请核对。',
         restricted: '切换本地账号前请恢复默认上下文窗口和普通推理强度。',
@@ -156,7 +180,7 @@ window.__ModuleLoader__.load({
             }
             if (!controller.signal.aborted && (result.accounts || result.state !== 'connected')) catalogSeen.current = result.accounts ? result.nonce : null
             if (!controller.signal.aborted) setData(old => !result.accounts && !result.catalogError && !open && !settings && result.state === 'connected' && old?.nonce === result.nonce
-              ? { ...result, accounts: old.accounts, catalogError: old.catalogError } : result)
+              ? { ...result, accounts: old.accounts, catalogError: old.catalogError, updatedAt:old.updatedAt } : { ...result, updatedAt:result.accounts ? Date.now() : null })
           } catch {
             if (!controller.signal.aborted) { catalogSeen.current = null; setData(null) }
           } finally {
@@ -169,11 +193,15 @@ window.__ModuleLoader__.load({
         void poll(true)
         return () => { controller.abort(); clearTimeout(timer) }
       }, [open, settings, watch, revision])
-      return { data, loading, refresh }
+      function savedDefault(defaultModel) {
+        setData(old => old && old.nonce === data?.nonce ? {...old,defaultModel} : old)
+        refresh()
+      }
+      return { data, loading, refresh, savedDefault }
     }
 
     function Settings({ t }) {
-      const { data, loading, refresh } = useSnapshot(false, true)
+      const { data, loading, refresh, savedDefault } = useSnapshot(false, true)
       const [draft, setDraft] = useState(null), [saving, setSaving] = useState(false), [feedback, setFeedback] = useState('')
       const controller = useRef(null)
       useEffect(() => () => controller.current?.abort(), [])
@@ -195,6 +223,16 @@ window.__ModuleLoader__.load({
           }
         } finally { if (!signal.aborted) setSaving(false) }
       }
+      async function clearDefault() {
+        setSaving(true); setFeedback('')
+        const { signal } = controller.current = new AbortController()
+        try {
+          const value = await request('', signal, {action:'default',defaultModel:null}, data.nonce)
+          if (value.defaultModel !== null) throw Error()
+          if (!signal.aborted) savedDefault(null)
+        } catch { if (!signal.aborted) setFeedback('defaultFailed') }
+        finally { if (!signal.aborted) setSaving(false) }
+      }
       return h('section', { style: { ...stack, maxWidth: 660, gap: 16 } },
         h('h2', { style: { fontSize: 18, margin: 0 } }, t('title')),
         (saving || loading) && progress(), !data && !loading && alert(t('reload')),
@@ -205,6 +243,7 @@ window.__ModuleLoader__.load({
         current && h('div', { style: stack },
           h('strong', { style: { borderLeft: '3px solid var(--dsw-alias-state-warn-primary)', paddingLeft: 10 } }, t('warning')),
           h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving, checked: current.enabled, onChange: e => change({ enabled: e.target.checked }) }), t('enabled')),
+          data?.defaultModel && h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving, checked:true, onChange:clearDefault }), t('newChats')),
           h('label', { style: stack }, t('peer'), h('input', { style: field, autoComplete: 'off', disabled: saving, value: current.peer, placeholder: '100.64.0.1', onChange: e => change({ peer: e.target.value }) })),
           h('div', { style: muted }, t('help')),
           h('div', { style: row }, button(t('save'), save, saving || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
@@ -337,7 +376,20 @@ window.__ModuleLoader__.load({
 .lrt-picker-widget .lrt-provider-status[data-live=true]{color:var(--dsw-alias-state-business-primary)}
 .lrt-picker-trigger[data-offline=true]{color:var(--dsw-alias-state-error-primary)}
 .lrt-picker-widget button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
-@media(max-width:460px){.lrt-picker-widget .lrt-picker-provider-tabs{flex-basis:100%}.lrt-picker-widget .lrt-model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lrt-picker-widget .lrt-reset-menu{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;font-size:11px}
+.lrt-picker-widget .lrt-reset-menu .lrt-model-cell{height:auto;min-width:110px;display:grid;line-height:16px}
+.lrt-picker-widget .lrt-reset-menu [role=alert]{flex-basis:100%;overflow-wrap:anywhere;white-space:pre-line}
+.lrt-picker-widget .lrt-reset-menu small,.lrt-picker-widget .lrt-option small,.lrt-picker-widget time{color:var(--dsw-alias-label-secondary);font-size:10px}
+.lrt-picker-widget .lrt-option{display:flex;align-items:center;gap:7px;grid-column:1/-1;font-size:11px;color:var(--dsw-alias-label-primary);flex-wrap:wrap;cursor:pointer}
+.lrt-picker-widget .lrt-option input{appearance:none;display:inline-block;width:32px;height:20px;box-sizing:border-box;padding:3px;margin:0;border:1px solid currentColor;border-radius:7px;background:var(--dsw-alias-bg-layer-1);cursor:pointer}
+.lrt-picker-widget .lrt-option input:before{content:'';display:block;width:12px;height:12px;border-radius:4px;background:var(--dsw-alias-label-secondary)}
+.lrt-picker-widget .lrt-option input:checked{background:var(--dsw-alias-state-business-primary)}
+.lrt-picker-widget .lrt-option input:checked:before{transform:translateX(12px);background:var(--dsw-alias-bg-layer-1)}
+.lrt-picker-widget .lrt-option input:disabled,.lrt-picker-widget .lrt-effort-button:disabled{opacity:.52;cursor:default}
+.lrt-picker-widget .lrt-efforts .lrt-context{grid-template-columns:repeat(5,minmax(0,1fr))}
+.lrt-picker-widget .lrt-context button{white-space:nowrap;font-size:10px;padding:4px 2px}
+@media(max-width:460px){.lrt-picker-widget .lrt-efforts .lrt-context{grid-template-columns:repeat(3,minmax(0,1fr))}.lrt-picker-widget time{display:none}}
+@media(max-width:380px){.lrt-picker-widget .lrt-picker-provider-tabs{flex-basis:100%}.lrt-picker-widget .lrt-model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `
     const REMOTE = 'llm-remote', CHAT = 'chatgpt-session'
     const nativeId = model => model?.originalId ?? model?.id ?? ''
@@ -348,31 +400,34 @@ window.__ModuleLoader__.load({
     const findModel = (row, id) => row?.models.find(m => m.id === id)
     const primary = row => row?.limits?.find(w => w.label === '7d') ?? row?.limits?.[0]
     const compact = label => label?.split('@')[0] || label
-    function countdown(timestamp, now) {
+    function countdown(timestamp, now, t) {
       if (!Number.isFinite(timestamp)) return '—'
       const minutes = Math.max(0, Math.ceil((timestamp - now) / 60000))
       const hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
-      return days ? `${days}d ${hours % 24}h` : `${hours}h ${minutes % 60}m`
+      return days ? `${days} ${t('day')} ${hours % 24} ${t('hour')}` : `${hours} ${t('hour')} ${minutes % 60} ${t('minute')}`
     }
-    function quotaText(limit, now) {
-      return `${Math.round(limit.remaining)}% · ↻ ${countdown(limit.resetAt, now)}`
+    function quotaText(limit, now, t) {
+      return `${Math.round(limit.remaining)}% · ↻ ${countdown(limit.resetAt, now, t)}`
     }
     function orb(seed) {
       return h('span', { className: 'lrt-mini-orb', 'aria-hidden': true, style: { '--lrt-orb-phase': `-${(seed * 7.13).toFixed(2)}s`, '--lrt-orb-direction': seed % 2 ? 'reverse' : 'normal' } },
         h('span', { className: 'lrt-card-orb' }, h('span', { className: 'lrt-card-orb-sheen' })))
     }
-    function AccountCards({ rows, preview, selected, pick, saving, t, now }) {
+    function AccountCards({ rows, preview, selected, pick, saving, t, now, resets }) {
       return h('div', { className: 'lrt-account-mini-grid', role: 'group', 'aria-label': t('account') }, rows.map((account, i) => {
         const limits = account.limits ?? []
-        const title = [account.label, account.provider, account.plan, ...limits.map(l => `${l.label}: ${l.remaining}% · ${t('reset')} ${l.resetAt ? new Date(l.resetAt).toLocaleString() : '—'}`)].filter(Boolean).join('\n')
+        const limit = primary(account)
+        const title = [account.label, account.provider, account.plan, ...limits.map(l => `${Math.round(l.remaining)}% · ${t('reset')} ${l.resetAt ? new Date(l.resetAt).toLocaleString() : '—'}`)].filter(Boolean).join('\n')
         return h('button', { type: 'button', key: account.id, className: 'lrt-account-mini-card', disabled: saving,
           style: { '--lrt-account-quota-fill': `${primary(account)?.remaining ?? 0}%` },
           'aria-pressed': account.id === preview, 'data-preview': account.id === preview && account.id !== selected, 'data-current': account.id === selected,
           title, 'aria-label': title, onClick: () => pick(account) }, orb(i + 11),
           h('strong', { className: 'lrt-account-mini-name' }, compact(account.label)),
-          h('span', null, account.provider === CHAT ? account.plan || 'ChatGPT' : account.provider),
-          limits.length ? limits.map((l, n) => h('span', { key: n }, `${l.label} ${quotaText(l, now)}`)) : h('span', null, t('noQuota')),
-          account.id === selected && h('span', { className: 'lrt-account-mini-active' }, t('active')))
+          account.provider !== CHAT && h('span', null, account.provider),
+          h('span', null, limit ? `${t('remaining')} ${Math.round(limit.remaining)}%` : t('noQuota')),
+          limit && h('span', null, `${t('reset')} ${countdown(limit.resetAt, now, t)}`),
+          resets && account.provider === CHAT && h('span', null, `${t('creditCount')}: ${resets.get(account.id)?.availableCount ?? '—'}`),
+          account.id === selected && h('span', { className: 'lrt-account-mini-active' }, t('using')))
       }))
     }
 
@@ -416,7 +471,113 @@ window.__ModuleLoader__.load({
       return local
     }
 
-    function useMenu(open, trigger, dialog, setOpen) {
+    function useCredits(rows, nonce, revision, flow) {
+      const signature = JSON.stringify(rows.filter(a => a.provider === CHAT).map(a => a.id))
+      const [list, setList] = useState(new Map())
+      useEffect(() => {
+        setList(new Map())
+        if (!nonce) return
+        const controller = new AbortController()
+        const { signal } = controller
+        let timer
+        async function read(ids) {
+          while (ids.length && !signal.aborted && !flow.current) {
+            const accountId = ids.shift()
+            let result = null
+            try {
+              const value = await request('', signal, {action:'resets',accountId}, nonce)
+              if (value?.accountId === accountId && Number.isSafeInteger(value.availableCount) && Array.isArray(value.credits)) result = value
+            } catch { /* Older gateways do not support reset credits. */ }
+            if (!signal.aborted && !flow.current) setList(old => new Map(old).set(accountId, result))
+          }
+        }
+        async function poll() {
+          if (signal.aborted) return
+          if (flow.current) { timer = setTimeout(poll, 5000); return }
+          const ids = JSON.parse(signature)
+          if (!ids.length) return
+          // List tokens live for two minutes. Never replay a reset action here.
+          await Promise.all([read(ids),read(ids)])
+          if (!signal.aborted) timer = setTimeout(poll, flow.current ? 5000 : 90000)
+        }
+        void poll()
+        return () => { controller.abort(); clearTimeout(timer) }
+      }, [signature, nonce, revision])
+      return list
+    }
+
+    const resetToken = token => typeof token === 'string' && /^[a-f0-9]{64}$/i.test(token)
+    function ResetMenu({ account, credits, nonce, t, disabled, update, lock, warn, flow }) {
+      const [step, setStep] = useState(null), [message, setMessage] = useState('')
+      const active = useRef(null), pending = useRef(false), alive = useRef(false)
+      const cancelButton = useRef(null), armed = useRef(false)
+      const accountId = account.id
+      const post = (action, token) => request('', undefined, {action:'reset',accountId,confirmation:{action,token}}, nonce)
+      const drop = token => { if (resetToken(token)) void post('cancel',token).catch(()=>{}) }
+      function clear() {
+        drop(active.current?.confirmation)
+        active.current = null; armed.current = false; flow.current = false; setStep(null)
+      }
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false; drop(active.current?.confirmation); active.current = null; if (!pending.current) flow.current = false }
+      }, [])
+      useEffect(() => {
+        armed.current = false
+        if (!step) return
+        cancelButton.current?.focus({ preventScroll:true })
+        const timer = setTimeout(()=>{
+          if (active.current !== step || pending.current) return
+          clear(); setMessage('resetFailed'); update()
+        }, Math.max(0, step.expiresAt-Date.now()))
+        return () => clearTimeout(timer)
+      }, [step])
+      async function change(action, credit) {
+        if (disabled || pending.current || !alive.current) return
+        if (action === 'begin') {
+          if (step || !credits?.credits.includes(credit) || !resetToken(credit.confirmation) || (credit.expiresAt && !(Date.parse(credit.expiresAt) > Date.now()))) return
+        } else if (!armed.current || !step || step !== active.current || step.expiresAt <= Date.now() || step.stage !== (action === 'advance' ? 1 : 2)) return
+        const consume = action === 'consume'
+        armed.current = false; pending.current = true; active.current = null; flow.current = true
+        setStep(null); setMessage(''); lock(true)
+        try {
+          const result = await post(action, action === 'begin' ? credit.confirmation : step.confirmation)
+          if (!alive.current) { if (!consume) drop(result?.confirmation); else warn(); return }
+          if (result?.accountId !== accountId) throw Error()
+          if (consume) {
+            const outcomes = {reset:'resetDone',nothing_to_reset:'nothing',already_redeemed:'noCredit',no_credit:'noCredit'}
+            setMessage(Object.hasOwn(outcomes,result.outcome) ? outcomes[result.outcome] : 'unknown')
+          } else {
+            if (!resetToken(result.confirmation) || result.stage !== (action === 'begin' ? 1 : 2) || !Number.isFinite(result.expiresAt) || result.expiresAt <= Date.now()) throw Error()
+            active.current = {...result,credit,label:account.label}
+            setStep(active.current)
+          }
+        } catch { if (alive.current) setMessage(consume ? 'unknown' : 'resetFailed'); else if (consume) warn() }
+        finally {
+          pending.current = false; lock(false)
+          // A lost response must not trigger another consume. Refresh read-only data only.
+          if (!active.current) { flow.current = false; update() }
+        }
+      }
+      function arm(e) {
+        armed.current = e.type === 'pointerdown' ? e.button === 0 && e.detail < 2 : !e.repeat && ['Enter',' '].includes(e.key)
+      }
+      const expiry = credit => credit.expiresAt ? `${t('until')} ${new Date(credit.expiresAt).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}` : t('noExpiry')
+      if (!message && !step && !pending.current && !credits?.credits?.length) return null
+      return h('div', {className:'lrt-reset-menu',role:'group','aria-label':t('full'),'aria-busy':pending.current},
+        message && h('span',{role:'alert'},t(message)), pending.current && progress(),
+        message && h('button',{type:'button',className:'lrt-model-cell',disabled,onClick:()=>{setMessage('');update()}},t('refresh')),
+        step ? h(React.Fragment,{key:step.stage},
+          h('span',{role:'alert'},`${step.label} · ${expiry(step.credit)}\n${t(step.stage === 1 ? 'first':'final')}`),
+          h('button',{type:'button',ref:cancelButton,className:'lrt-model-cell',onClick:()=>{clear();update()}},t('cancel')),
+          h('button',{type:'button',className:'lrt-model-cell',disabled,onPointerDown:arm,onKeyDown:arm,onPointerCancel:()=>{armed.current=false},onBlur:()=>{armed.current=false},
+            onClick:()=>change(step.stage === 1 ? 'advance':'consume',step.credit)},t(step.stage === 1 ? 'next':'spend')))
+        : !pending.current && !message && credits?.credits?.map((credit,i)=>h('button',{key:i,type:'button',className:'lrt-model-cell',
+          disabled: disabled || !resetToken(credit.confirmation) || !!(credit.expiresAt && !(Date.parse(credit.expiresAt) > Date.now())),
+          onClick:()=>change('begin',credit)},h('strong',null,t('full')),h('small',null,expiry(credit)))))
+    }
+
+    function useMenu(open, trigger, dialog, setOpen, resetBusy) {
       React.useLayoutEffect(() => {
         if (!open) return
         const el = dialog.current, anchor = trigger.current
@@ -424,7 +585,7 @@ window.__ModuleLoader__.load({
         const doc = el.ownerDocument, win = doc.defaultView
         const place = () => {
           const box = anchor.getBoundingClientRect(), above = box.top - 15, below = win.innerHeight - box.bottom - 15
-          const width = Math.min(440, win.innerWidth - 16), height = Math.min(620, win.innerHeight - 16, Math.max(220, above, below))
+          const width = Math.min(440, win.innerWidth - 16), height = Math.min(770, win.innerHeight - 16, Math.max(220, above, below))
           el.style.setProperty('--lrt-widget-height', `${height}px`)
           el.style.width = width + 'px'
           el.style.left = Math.max(8, Math.min(box.left, win.innerWidth - width - 8)) + 'px'
@@ -433,8 +594,8 @@ window.__ModuleLoader__.load({
         }
         if (el.showPopover) el.showPopover(); else el.show()
         place(); el.focus({ preventScroll: true })
-        const outside = e => { if (!el.contains(e.target) && !anchor.contains(e.target)) setOpen(false) }
-        const key = e => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); anchor.focus() } }
+        const outside = e => { if (!resetBusy.current && !el.contains(e.target) && !anchor.contains(e.target)) setOpen(false) }
+        const key = e => { if (e.key === 'Escape') { e.preventDefault(); if (!resetBusy.current) { setOpen(false); anchor.focus() } } }
         const observer = new ResizeObserver(place)
         observer.observe(el); observer.observe(anchor)
         win.addEventListener('resize', place); doc.addEventListener('scroll', place, true)
@@ -447,6 +608,12 @@ window.__ModuleLoader__.load({
         }
       }, [open])
     }
+    function option(label, checked, onChange, disabled, hint) {
+      return h('label', {className:'lrt-option'}, h('input',{type:'checkbox',role:'switch',checked,disabled,onChange}),
+        h('span',null,label),hint && h('small',null,hint))
+    }
+    const supports = (m, effort) => m?.reasoning?.efforts?.some(l => l.id === effort)
+    const modelRank = m => ({'gpt-6.3-astra':0,'gpt-6.2-sol':1,'gpt-6.2-astra':2})[baseId(m)] ?? 3
     function Picker({ t, directory, sessionId, useSession, locked, useDocumentPortal }) {
       const state = useSyncExternalStore(directory.store.subscribe, directory.store.getSnapshot, directory.store.getSnapshot)
       const { current, groups } = state
@@ -460,7 +627,9 @@ window.__ModuleLoader__.load({
       const remote = current?.provider === REMOTE
       const localGroup = groups.find(g => g.id === CHAT)
       const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision)
-      const { data, loading, refresh } = useSnapshot(open && tab === 'remote', false, remote)
+      const { data, loading, refresh, savedDefault } = useSnapshot(open && tab === 'remote', false, remote || open)
+      const [draft, setDraft] = useState(null), [menuRevision, redraw] = React.useReducer(n=>n+1,0)
+      const previous = useRef(new Map()), resetBusy = useRef(false), resetFlow = useRef(false)
       const online = data?.state === 'connected'
       const remotes = online ? data.accounts ?? [] : []
       const slots = (local?.accounts ?? []).map(a => ({ ...a, ...local.quotas?.get(a.id), provider: CHAT, models: localGroup?.models ?? [] }))
@@ -482,12 +651,22 @@ window.__ModuleLoader__.load({
       const row = rows.find(a => a.id === (preview ?? activeId)) ?? (preview ? undefined : rows[0])
       const provider = tab === 'other' ? row?.id : tab === 'chat' ? CHAT : REMOTE
       const rowActive = row && provider === current?.provider && row.id === activeId
-      const model = rowActive ? findModel(row, current.model) : undefined
-      const variants = model ? row.models.filter(m => baseId(m) === baseId(model)).sort((a,b) => size(a) - size(b)) : []
       const models = (row?.models ?? []).filter(m => (nativeId(m) === baseId(m) || !row.models.some(x => nativeId(x) === baseId(m))) &&
         display(m).toLowerCase().includes(query.trim().toLowerCase()))
+      const remoteTab = tab === 'remote', chat = row?.provider === CHAT
+      const credits = useCredits(remotes, open && remoteTab && online ? data.nonce : null, revision, resetFlow)
+      if (chat) models.sort((a,b)=>modelRank(a)-modelRank(b))
+      const active = rowActive && findModel(row,current.model)
+      const pending = !active && draft?.account === row?.id && draft?.provider === provider ? draft : null
+      const model = active || (chat && (findModel(row,pending?.model) ?? models[0]))
+      const variants = model ? row.models.filter(m => baseId(m) === baseId(model)).sort((a,b) => size(a) - size(b)) : []
       const levels = model?.reasoning?.efforts ?? []
-      const selectedEffort = current?.reasoningEffort ?? model?.reasoning?.defaultEffort
+      const previewEffort = !highCost(current?.reasoningEffort) && supports(model,current?.reasoningEffort) ? current.reasoningEffort : undefined
+      const selectedEffort = (active ? current.reasoningEffort : pending?.effort ?? previewEffort) ?? model?.reasoning?.defaultEffort
+      const persistent = chat && selectedEffort === 'persistent'
+      const buttons = chat ? levels.filter(l => l.id !== 'persistent') : levels
+      const scope = JSON.stringify([provider,row?.id,baseId(model)])
+      const restore = [previous.current.get(scope),model?.reasoning?.defaultEffort,'medium',...buttons.map(l=>l.id)].find(id=>id && !highCost(id) && supports(model,id))
       const blocked = !!busy || saving || state.status === 'selecting'
       const load = () => directory.load().catch(() => setError('failed'))
       useEffect(() => { void load() }, [directory, open])
@@ -497,18 +676,54 @@ window.__ModuleLoader__.load({
         const timer = setInterval(() => setNow(Date.now()), 30000)
         return () => clearInterval(timer)
       }, [open, !!quota])
-      useMenu(open, trigger, dialog, setOpen)
+      useMenu(open, trigger, dialog, setOpen, resetBusy)
       function switchTab(next) {
-        setTab(next); setQuery(''); setPreview(null); setError('')
+        setTab(next); setQuery(''); setPreview(null); setDraft(null); setError('')
       }
       function toggle() {
+        if (resetBusy.current) return
         if (!open) switchTab(remote ? 'remote' : current?.provider === CHAT && showLocal ? 'chat' : 'other')
         setOpen(!open)
+      }
+      async function saveDefault(choice) {
+        try {
+          const value = await request('', undefined, {action:'default',defaultModel:choice}, data.nonce)
+          if (choice ? ['provider','model','accountId','reasoningEffort'].some(k=>value.defaultModel?.[k] !== choice[k]) : value.defaultModel !== null) throw Error()
+          savedDefault(value.defaultModel)
+        } catch { setError('defaultFailed'); refresh() }
+      }
+      async function toggleDefault() {
+        if (inFlight.current || !data?.nonce || (!data.defaultModel && (!current || unavailable))) return
+        inFlight.current = true; setSaving(true); setError('')
+        try {
+          await saveDefault(data.defaultModel ? null : {provider:current.provider,model:current.model,
+            ...(current.reasoningEffort && {reasoningEffort:current.reasoningEffort}), ...(current.provider === CHAT && {accountId:localSelection?.id})})
+        } finally { inFlight.current = false; setSaving(false) }
+      }
+      function configure(target, effort, contextChange = false) {
+        if (blocked || !target || !row || (effort && !supports(target,effort))) { setError('mismatch'); return }
+        if (effort === 'persistent' && !persistent) previous.current.set(scope,selectedEffort)
+        if (active) return choose(target,row,effort)
+        setError('')
+        setDraft({provider,account:row.id,model:target.id,effort,context:contextChange || pending?.context})
+      }
+      function applyModel(target) {
+        if (active && baseId(active) === baseId(target)) return
+        if (pending?.context && nativeId(model) !== baseId(model)) {
+          target = row.models.find(v => baseId(v) === baseId(target) && size(v) === size(model))
+        }
+        if (!target || (pending?.effort && !supports(target,pending.effort))) { setError('mismatch'); return }
+        void choose(target,row,pending?.effort)
       }
       async function choose(target, account = row, effort) {
         if (blocked || inFlight.current || !target || !account || !provider || !findModel(account, target.id)) return
         if (provider === REMOTE && !online) return
-        if (effort && highCost(effort) && effort !== selectedEffort && !window.confirm(t('cost'))) return
+        if (effort && !supports(target,effort)) { setError('mismatch'); return }
+        const preferred = current?.reasoningEffort
+        const retain = !highCost(preferred) && supports(target,preferred)
+        const reasoningEffort = effort ?? (retain ? preferred : target.reasoning?.defaultEffort)
+        if (highCost(reasoningEffort) && !(active && account.id === row.id && baseId(active) === baseId(target) && current.reasoningEffort === reasoningEffort)
+          && !window.confirm(t(reasoningEffort === 'persistent' ? 'persistentCost' : 'cost'))) return
         inFlight.current = true; setSaving(true); setError('')
         let binding = false, bound = false
         const oldId = local?.sessionAccountId
@@ -520,9 +735,6 @@ window.__ModuleLoader__.load({
         }
         try {
           if (!unchanged()) throw new Error()
-          const preferred = current?.reasoningEffort
-          const retain = !highCost(preferred) && target.reasoning?.efforts?.some(l => l.id === preferred)
-          const reasoningEffort = effort ?? (retain ? preferred : target.reasoning?.defaultEffort)
           if (provider === CHAT) {
             // The local plugin owns session bindings. Never pass a gateway ID.
             if (!account.configured || !slots.some(a => a.id === account.id)) throw new Error()
@@ -534,9 +746,11 @@ window.__ModuleLoader__.load({
               if (!bound || !unchanged()) throw new Error('binding')
             }
           }
-          const result = await directory.select({ provider, model: target.id, ...(reasoningEffort ? { reasoningEffort } : {}) })
+          const choice = { provider, model: target.id, ...(reasoningEffort ? { reasoningEffort } : {}) }
+          const result = await directory.select(choice)
           if (!result.ok) throw new Error()
-          setPreview(account.id)
+          setPreview(account.id); setDraft(null)
+          if (data?.defaultModel) await saveDefault({...choice,...(provider === CHAT && {accountId:account.id})})
         } catch (e) {
           // There is no atomic two-service selection or unbind API. Compensate
           // only a confirmed change that another window has not superseded.
@@ -551,43 +765,44 @@ window.__ModuleLoader__.load({
         } finally { if (provider === CHAT) bump(); inFlight.current = false; setSaving(false) }
       }
       function pick(account) {
-        setPreview(account.id); setQuery(''); setError('')
+        setPreview(account.id); setQuery(''); setDraft(null); setError('')
         // A click can switch accounts immediately only when the exact underlying
         // provider + model is present. Otherwise it is a preview until model click.
         if (busy || current?.provider !== provider || !selected || selected.provider !== account.provider || selected.id === account.id || highCost(current?.reasoningEffort)) return
         const exact = account.models.find(m => nativeId(m) === nativeId(activeModel))
         if (exact) void choose(exact, account)
       }
-      const cell = (key, label, active, onClick, index, effort = false) => h('button', {
+      const cell = (key, label, active, onClick, index, effort = false, disabled = false) => h('button', {
         key, type: 'button', className: effort ? 'lrt-effort-button' : 'lrt-model-cell', title: label,
-        'aria-pressed': active, disabled: blocked, onClick,
+        'aria-pressed': active, disabled: blocked || disabled, onClick,
       }, orb(index + 1), h('span', { className: 'lrt-mini-label' }, label))
       const tabButton = (id, label) => h('button', { type: 'button', className: 'lrt-model-cell', 'aria-pressed': tab === id,
         disabled: saving, onClick: () => switchTab(id) }, label)
       const info = (message, role = 'status') => h('p', { className: 'lrt-picker-info', role }, message)
-      const remoteTab = tab === 'remote'
+      const lockReset = value => { inFlight.current = resetBusy.current = value; setSaving(value) }
       return h(React.Fragment, null,
         h('style', null, pickerCss),
         h('button', { ref: trigger, type: 'button', className: 'lrt-picker-trigger', title, 'aria-label': title, onClick: toggle,
           disabled: !!locked, 'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-offline': !!unavailable },
           h('span', { className: 'lrt-trigger-model' }, remote && '☁ ', shortTitle),
           selected && h('span', { className: 'lrt-trigger-account' }, '· ' + compact(selected.label)),
-          (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? t('unavailable') : quotaText(quota, now)), ' ▾'),
+          (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? t('unavailable') : quotaText(quota, now, t)), ' ▾'),
         open && h(Portal, null, h('dialog', { ref: dialog, popover: 'manual', tabIndex: -1, className: 'lrt-picker-dialog lrt-picker-widget',
-          'aria-modal': false, 'aria-label': t('model'), onCancel: () => setOpen(false) },
+          'aria-modal': false, 'aria-label': t('model'), onCancel: e => resetBusy.current ? e.preventDefault() : setOpen(false) },
           h('div', { className: 'lrt-picker-shell' },
             h('header', { className: 'lrt-picker-head' },
               h('div', { className: 'lrt-picker-provider-tabs', role: 'group', 'aria-label': t('provider') },
                 showLocal && tabButton('chat', 'ChatGPT'), tabButton('other', t('other')), tabButton('remote', t('remote'))),
+              remoteTab && !!data?.updatedAt && h('time',{title:`${t('updated')}: ${new Date(data.updatedAt).toLocaleString()}`},new Date(data.updatedAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})),
               h('button', { className: 'lrt-icon', type: 'button', disabled: saving, 'aria-label': t('refresh'), title: t('refresh'),
-                onClick: () => { setError(''); refresh(); bump(); void load() } }, '↻'),
-              h('button', { className: 'lrt-icon', type: 'button', 'aria-label': t('close'), title: t('close'),
+                onClick: () => { setError(''); redraw(); refresh(); bump(); void load() } }, '↻'),
+              h('button', { className: 'lrt-icon', type: 'button', disabled:resetBusy.current, 'aria-label': t('close'), title: t('close'),
                 onClick: () => { setOpen(false); trigger.current?.focus() } }, '×')),
             tab === 'other' && h('input', { className: 'lrt-input lrt-picker-search', value: query, placeholder: t('search'), 'aria-label': t('search'), onChange: e => setQuery(e.target.value) }),
-            busy && info(t('busy')), error && info(t(error), 'alert'),
+            busy && h('p',{className:'lrt-picker-info lrt-picker-busy',role:'status'},t('busy')), error && info(t(error), 'alert'),
             (saving || (remoteTab && loading) || state.status === 'loading') && progress(),
             h('div', { className: 'lrt-picker-list' },
-              remoteTab && h('div', { className: 'lrt-provider-status', 'data-live': online, role: 'status' }, data ? t(data.state) : loading ? t('starting') : t('reload'), !online && ` · ${t('setup')}`),
+              remoteTab && !online && h('div', { className: 'lrt-provider-status', role: 'status' }, data ? t(data.state) : loading ? t('starting') : t('reload'), ` · ${t('setup')}`),
               remoteTab && data?.catalogError && info(t('catalogError'), 'alert'),
               remoteTab && online && !loading && !data.catalogError && !remotes.length && info(t('empty')),
               tab === 'chat' && local?.failed && info(t('failed'), 'alert'),
@@ -595,15 +810,20 @@ window.__ModuleLoader__.load({
                 'aria-label': t('provider'), onChange: e => { setPreview(e.target.value); setQuery(''); setError('') } },
                 !row && h('option', { value: '', disabled: true }, t('provider')),
                 rows.map(g => h('option', { key: g.id, value: g.id }, `${g.name || g.id} · ${t('local')}`))),
-              tab !== 'other' && rows.length > 0 && h(AccountCards, { rows, preview: row?.id, selected: selected?.id, pick, saving, t, now }),
-              row && !rowActive && tab !== 'other' && info(t('preview')),
-              (levels.length > 0 || variants.length > 1) && h('div', { className: 'lrt-efforts', role: 'group', 'aria-label': t('effort'), 'data-six': levels.length === 6 },
-                levels.map((level, index) => cell(level.id, level.id, selectedEffort === level.id, () => choose(model, row, level.id), index, true)),
+              tab !== 'other' && rows.length > 0 && h(AccountCards, { rows, preview: row?.id, selected: selected?.id, pick, saving, t, now, resets:remoteTab ? credits : null }),
+              remoteTab && chat && h(ResetMenu,{key:JSON.stringify([row.id,row.label,data.nonce,menuRevision]),account:row,credits:credits.get(row.id),nonce:data.nonce,t,flow:resetFlow,
+                disabled:saving || state.status === 'selecting' || !!locked, update:()=>{refresh();bump()},lock:lockReset,warn:()=>setError('unknown')}),
+              row && !active && tab !== 'other' && info(t('preview')),
+              (levels.length > 0 || variants.length > 1 || persistent) && h('div', { className: 'lrt-efforts', role: 'group', 'aria-label': t('effort'), 'data-six': buttons.length === 6 },
+                buttons.map((level, index) => cell(level.id, level.id, selectedEffort === level.id, () => configure(model,level.id), index, true,persistent)),
+                chat && (persistent || supports(model,'persistent')) && option(t('persistent'),persistent,()=>configure(model,persistent ? restore : 'persistent'),blocked || (persistent && !restore),t('more')),
                 variants.length > 1 && h('div', { className: 'lrt-context', role: 'group', 'aria-label': t('context') }, h('span', null, t('context')),
                   variants.map((v, index) => cell(v.id, [size(v) ? `${size(v)}k` : '', nativeId(v) === baseId(v) && t('standard')].filter(Boolean).join(' · '),
-                    model.id === v.id, () => choose(v, row, current.reasoningEffort), index + 7, true)))),
-              models.length > 0 && h('div', { className: 'lrt-model-grid' }, models.map((m, index) => cell(m.id, display(m), !!model && baseId(model) === baseId(m), () => choose(m), index))),
-              (row || tab === 'other') && !models.length && state.status !== 'loading' && info(t('none')))))))
+                    model.id === v.id, () => configure(v,active ? current.reasoningEffort : pending?.effort,true), index + 7, true)),h('small',null,t('bigger')))),
+              models.length > 0 && h('div', { className: 'lrt-model-grid' }, models.map((m, index) => cell(m.id, display(m), !!model && baseId(model) === baseId(m), () => applyModel(m), index))),
+              (row || tab === 'other') && !models.length && state.status !== 'loading' && info(t('none')),
+              data && Object.hasOwn(data,'defaultModel') && option(t('newChats'),!!data.defaultModel,toggleDefault,
+                 !data.nonce || saving || state.status === 'selecting' || (!data.defaultModel && (!active || unavailable || (current.provider === CHAT && !localSelection)))))))))
     }
     return {
       inject: ['slots', 'locale', 'modelDirectories'],

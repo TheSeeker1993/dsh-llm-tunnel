@@ -1,17 +1,20 @@
 import { randomBytes } from 'node:crypto'
+import { installDefaults } from './defaults.js'
 import { createRemote, hasAttachments, provider, validPeer } from './adapter.js'
 
 export const name = 'dsh-llm-remote'
-export const inject = ['loader', 'connection', 'llm']
+export const inject = ['loader', 'connection', 'llm', 'storageDomain', 'attachments']
 
-export async function* guardRemoteAttachments(options, next) {
-  if (options.provider === provider) {
-    // DSH projects file/image blocks to text before adapter dispatch. Reject
-    // the original blocks here, before local file paths can cross the bridge.
-    if (!hasAttachments(options.messages)) return yield* next()
-    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'REMOTE_ATTACHMENT',
-      message: 'В истории чата есть вложения. Для удалённой модели начните чат без вложений.' } } }
-    return
+export async function* routeAttachments(options, next, adapter) {
+  if (options.provider === provider && hasAttachments(options.messages)) {
+    // Send original attachment references before DSH projects them to paths.
+    try { return yield* adapter.stream(options) }
+    catch (error) {
+      options.signal?.throwIfAborted()
+      yield { type:'finish', reason:{kind:'error',failure:{code:'REMOTE_ATTACHMENT',
+        message:error?.code==='REMOTE_ATTACHMENT' ? error.message : 'Ошибка передачи вложения. Проверьте связь, версию шлюза, формат и поддержку изображений моделью.'}} }
+      return
+    }
   }
   // Explicit local routes are owned by their normal DSH adapters, even offline.
   yield* next()
@@ -28,7 +31,7 @@ const json = (body, status = 200) => Response.json(body, { status, headers: { 'c
 
 // Exact Connection Fetch routes are served to the authenticated DSH owner.
 // A per-activation nonce also rejects stale settings tabs and cross-site forms.
-export function settingsRoute(ctx, config, bridge, remote) {
+export function settingsRoute(ctx, config, bridge, remote, prefs) {
   const nonce = randomBytes(32).toString('hex')
   const entry = ctx.fiber.entry
   return {
@@ -39,6 +42,21 @@ export function settingsRoute(ctx, config, bridge, remote) {
           return json({ error: 'reload' }, 403)
         }
         const body = await request.json().catch(() => null)
+        if (body?.action==='default') {
+          try { return json({defaultModel:await prefs.save(body.defaultModel)}) }
+          catch { return json({error:'defaultFailed'},409) }
+        }
+        if (body?.action==='resets' || body?.action==='reset') {
+          const id=body.accountId, c=body.confirmation
+          if (!remote.available() || !bridge.status().features?.includes('reset') || typeof id!=='string' || !/^chatgpt:[a-zA-Z0-9_-]{1,160}$/.test(id)) return json({error:'resetFailed'},409)
+          if (body.action==='reset' && (!['begin','advance','cancel','consume'].includes(c?.action) || typeof c.token!=='string' || !/^[a-f0-9]{64}$/.test(c.token))) return json({error:'resetFailed'},400)
+          try {
+            const result=body.action==='resets' ? await bridge.resets(id,request.signal) : await bridge.reset(id,{action:c.action,token:c.token},request.signal)
+            if (result.accountId!==id) throw Error()
+            return json(result)
+          } catch { return json({error:'resetFailed'},409) }
+        }
+        if (body?.action!==undefined) return json({error:'invalid'},400)
         if (typeof body?.enabled !== 'boolean' || !validPeer(body.peer)) return json({ error: 'invalid' }, 400)
         const editor = ctx.get('configEditor')
         if (!entry || !editor) return json({ error: 'saveFailed' }, 409)
@@ -54,7 +72,7 @@ export function settingsRoute(ctx, config, bridge, remote) {
         catch { catalogError = true }
       }
       const { state, ip, url, message } = bridge?.status() ?? { state: 'disabled' }
-      return json({ ...config, nonce, state, ip, url: state === 'login' ? loginUrl(url) : undefined,
+      return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
         message, accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
   }
@@ -67,11 +85,12 @@ export function apply(ctx, config) {
 export async function mount(ctx, config = {}, start) {
   const { enabled = false, peer = '' } = config
   if (typeof enabled !== 'boolean' || !validPeer(peer)) throw new Error('Invalid remote LLM settings')
-  if (enabled) ctx.on('llm/stream', guardRemoteAttachments)
+  const prefs = ctx.storageDomain ? await installDefaults(ctx) : undefined
   const { LlmAdapter } = await ctx.loader.import('@deepseek-ai/dsh-llm')
   const bridge = enabled ? await start({ mode: 'remote', peer }) : undefined
   const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider))
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
-  ctx.connection.fetch.register(settingsRoute(ctx, { enabled, peer }, bridge, remote))
+  if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
+  ctx.connection.fetch.register(settingsRoute(ctx, { enabled, peer }, bridge, remote,prefs))
   if (enabled && peer) ctx.llm.registerAdapter([provider], remote.adapter)
 }

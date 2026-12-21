@@ -9,9 +9,10 @@ const roles=['gateway','remote']
 mkdirSync('dist',{recursive:true})
 for (const role of roles) {
   copyFileSync('shared/bridge.mjs',`${role}/bridge.js`)
+  copyFileSync('shared/attachments.mjs',`${role}/attachments.mjs`)
   for (const file of ['dsh-llm-tunnel.exe','THIRD_PARTY_NOTICES.txt']) copyFileSync(`transport/${file}`,`${role}/${file}`)
 }
-run(process.execPath,['--test','--test-reporter=spec','shared/bridge.test.mjs',...globSync('{remote,gateway}/*.test.js')])
+run(process.execPath,['--test','--test-reporter=spec',...globSync('shared/*.test.mjs'),...globSync('{remote,gateway}/*.test.js')])
 for (const role of roles) {
   const name=`dsh-llm-${role}`
   const manifest=JSON.parse(readFileSync(`${role}/package.json`,'utf8'))

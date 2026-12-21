@@ -1,10 +1,10 @@
 {
   "name": "dsh-llm-gateway",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Share selected DSH model providers with a paired Tailscale client.",
   "private": true,
   "type": "module",
-  "engines": { "dsh": "0.3.0-rc.4" },
+  "engines": { "dsh": ">=0.3.0-rc.4 <=0.3.5" },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -12,7 +12,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "settings.js", "client.js", "providers.js", "bridge.js", "dsh-llm-tunnel.exe", "THIRD_PARTY_NOTICES.txt", "cordis.patch.yml", "locale/*.json", "icon.svg"],
+  "files": ["index.js", "settings.js", "client.js", "providers.js", "bridge.js", "attachments.mjs", "dsh-llm-tunnel.exe", "THIRD_PARTY_NOTICES.txt", "cordis.patch.yml", "locale/*.json", "icon.svg"],
   "scripts": { "test": "node --test" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

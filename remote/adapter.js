@@ -33,6 +33,7 @@ export function catalogFor(peer, accounts) {
       const key = 'remote-' + createHash('sha256').update(JSON.stringify([peer, upstream, id, original])).digest('hex')
       if (routes.has(key)) throw new Error('Duplicate gateway model')
       const info = { id: key, provider, name: `${name} · ${label} (${upstream})`, inputModalities: ['text'] }
+      if (Array.isArray(model.inputModalities) && model.inputModalities.includes('image')) info.inputModalities.push('image')
       if (model.context) {
         const { contextWindow } = model.context
         if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) throw new Error('Invalid gateway context window')
@@ -101,10 +102,11 @@ export function createRemote(LlmAdapter, bridge, peer, changed) {
     async resolveModel(route, key, signal) { return (await exact(route, key, signal)).info }
     async *stream(options) {
       options.signal?.throwIfAborted()
-      if (hasAttachments(options.messages)) {
-        throw new Error('Remote LLM does not support image or file attachments.')
-      }
       const entry = await exact(options.provider, options.model, options.signal)
+      if (hasAttachments(options.messages)) {
+        if (!bridge.status().features?.includes('parts')) throw new Error('Для вложений обновите шлюз до 1.2.0 (attachments).')
+        if (!entry.info.inputModalities.includes('image') && options.messages.some(m=>m.content.some(b=>b.type==='image'))) throw new Error('Эта модель не принимает изображения.')
+      }
       options.signal?.throwIfAborted()
       if (!available()) throw new Error('Remote LLM disconnected')
       // DSH retains replay state across routes owned by one adapter. Never send

@@ -9,7 +9,7 @@ import {createBridge} from './bridge.mjs'
 const options = {model:'one',messages:[{role:'user',content:[{type:'text',text:'Hi'}]}]}
 const end = {type:'finish',reason:{kind:'stop'}}
 const accounts = [{id:'slot',label:'A',provider:'chat',models:[{id:'one',name:'One'}]}]
-function setup(t,stream, catalog=async()=>accounts) {
+function setup(t,stream, catalog=async()=>accounts, extra={}, home={}, work={}) {
   const wire=[]
   function pipe() {
     const p = Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){}})
@@ -18,8 +18,8 @@ function setup(t,stream, catalog=async()=>accounts) {
     return p
   }
   const client=pipe(),server=pipe()
-  const remote=createBridge({}, {mode:'remote',peer:'100.64.0.1'},()=>client)
-  const gateway=createBridge({}, {mode:'gateway',peer:'100.64.0.2',providers:{stream,catalog}},()=>server)
+  const remote=createBridge(home, {mode:'remote',peer:'100.64.0.1'},()=>client)
+  const gateway=createBridge(work, {mode:'gateway',peer:'100.64.0.2',providers:{stream,catalog,...extra}},()=>server)
   t.after(()=>{remote.close();gateway.close()})
   for (const [a,b] of [[client,server],[server,client]]) {
     a.stdin.on('data',buf=>{
@@ -49,7 +49,7 @@ test('catalog, multiplexed streams and account-bound replay; no auth metadata on
 })
 test('no attachment references, no fallbacks and no provider error bodies',async t=>{
   const {remote,client,wire}=setup(t,async function*(){yield {type:'finish',reason:{kind:'error',failure:{status:429,message:'secret'}}}})
-  await assert.rejects(Array.fromAsync(remote.stream('a',{...options,messages:[{content:[{type:'image'}]}]})),/вложений/)
+  await assert.rejects(Array.fromAsync(remote.stream('a',{...options,messages:[{content:[{type:'image'}]}]})),{code:'REMOTE_ATTACHMENT'})
   assert.equal(wire.length,0)
   const [finish]=await Array.fromAsync(remote.stream('a',options))
   assert.equal(finish.reason.failure.status,429)
@@ -92,6 +92,34 @@ test('helper login must use Tailscale origin',t=>{
   client.event({event:'login',url:'https://login.tailscale.com.other.example/a/test'})
   assert.equal(remote.status().state,'error')
   assert.equal(remote.status().url,'')
+})
+
+test('large mixed tool screenshot and code pass over bounded frames; persistent sessions are opaque',async t=>{
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lFcAAAAASUVORK5CYII=','base64')
+  const code=Buffer.from('export const sprite = 42;')
+  const home={attachments:{async readImage(){return {data:png}},async *readFileStream(){yield code}}}
+  const work={attachments:{async saveImages([image]){assert.deepEqual(image.data,png);return [{attachmentId:'installed'}]}}}
+  const ref={attachmentId:'sha256:'+'1'.repeat(64),bytes:png.length,mediaType:'image/png'}
+  let actual
+  const {remote,wire}=setup(t,async function*(id,args){actual=args; yield end},undefined,{async validateMedia(){}},home,work)
+  await remote.catalog()
+  const messages=[{role:'user',content:[{type:'text',text:'a'.repeat(17*1024*1024)},{type:'file',attachment:{...ref,bytes:code.length,name:'game.js'}}]},
+    {role:'tool',content:[{type:'image',attachment:ref}]}]
+  await Array.fromAsync(remote.stream('slot',{...options,messages,reasoningEffort:'persistent',sessionId:'home-only'}))
+  assert.match(actual.sessionId,/^[a-f0-9]{64}$/)
+  assert.equal(actual.messages[1].content[0].attachment.attachmentId,'installed')
+  assert.match(actual.messages[0].content[1].text,/export const sprite/)
+  assert.ok(wire.every(line=>Buffer.byteLength(line)<16*1024*1024 && !line.includes('home-only')))
+  assert.ok(wire.filter(s=>s.includes('"op":"part"')).length>4)
+})
+
+test('reset needs explicit confirmation and never retries after upstream error',async t=>{
+  let calls=0
+  const {remote}=setup(t,null,undefined,{async resets(accountId){return {accountId,availableCount:1}},async reset(){calls++; throw Error('failed')}})
+  const account='chatgpt:abc'
+  assert.equal((await remote.resets(account)).availableCount,1)
+  await assert.rejects(remote.reset(account,{action:'consume',token:'bad'}));assert.equal(calls,0)
+  await assert.rejects(remote.reset(account,{action:'consume',token:'f'.repeat(64)}));assert.equal(calls,1)
 })
 
 test('home adapter → bridge → gateway → local DSH; slot, tools and secondary provider',async t=>{

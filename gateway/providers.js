@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
 const CHAT = 'chatgpt-session'
 const unavailable = () => new Error('Provider, account or model unavailable')
@@ -6,6 +6,42 @@ const text = (value, max = 256) => typeof value === 'string' && value.trim() !==
   value.length <= max && !/[\x00-\x1f\x7f]/.test(value)
 const slot = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(id)
 const configured = row => row?.configured === true && slot(row.id)
+const hex64 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const variant = id => /^(gpt-.+)--ctx-(272|500|872)k$/.exec(id)
+const gated = (model, effort) => effort === 'persistent' || effort === 'ultra' ||
+  (effort === 'max' && model !== 'gpt-6.3-astra')
+
+// Match the account gates in Multi-Account's mode-access.js. A public adapter
+// descriptor alone never establishes eligibility for another account's modes.
+function eligible(report, model, effort) {
+  const match = variant(model), base = match?.[1] ?? model
+  if (!match && !gated(base, effort)) return true
+  if (report?.error || !Array.isArray(report?.models)) return false
+  const rows = report.models.filter(row => row?.id === base)
+  const row = rows[0]
+  if (rows.length !== 1 || row.visibility !== 'list' || row.registration !== 'known') return false
+  if (match && ![row.contextWindow, row.maxContextWindow].some(n => Number.isSafeInteger(n) && n >= Number(match[2]) * 1000)) return false
+  if (!gated(base, effort)) return true
+  const levels = row.reasoningLevels
+  if (!Array.isArray(levels) || !levels.includes(effort)) return false
+  if (effort === 'persistent') return base === 'gpt-6.3-astra'
+  if (effort === 'ultra') return !base.endsWith('-luna') &&
+    (levels.includes('max') || (['low', 'medium', 'high', 'xhigh'].includes(row.multiAgentReasoningEffort) && levels.includes(row.multiAgentReasoningEffort)))
+  return true
+}
+
+function accountModels(models, report) {
+  return models.filter(m => eligible(report, m.id)).map(m => {
+    if (!m.reasoning) return m
+    const { reasoning, ...result } = m
+    const efforts = reasoning.efforts.filter(e => eligible(report, m.id, e.id))
+    if (efforts.length) {
+      result.reasoning = { efforts }
+      if (efforts.some(e => e.id === reasoning.defaultEffort)) result.reasoning.defaultEffort = reasoning.defaultEffort
+    }
+    return result
+  })
+}
 
 // Copy only public fields. Never expose the plugin response, adapter config,
 // account issuer, model descriptions, badges, failure bodies or replay metadata.
@@ -32,8 +68,10 @@ async function publicModels(llm, provider) {
   const models = await llm.listModels(provider)
   return Promise.all(models.filter(m => m?.provider === provider && text(m.id, 512)).map(async m => {
     const result = { id: m.id, name: text(m.name) ? m.name : m.id }
-    const info = await llm.resolveModelInfo(provider, m.id).catch(() => undefined)
-    if (info?.provider !== provider || info.id !== m.id) return result
+    const resolved = await llm.resolveModelInfo(provider, m.id).catch(() => undefined)
+    const info = resolved?.provider === provider && resolved.id === m.id ? resolved : undefined
+    if (Array.isArray(info?.inputModalities)) result.inputModalities = info.inputModalities.filter(v => v === 'text' || v === 'image')
+    if (!info) return result
     const size = info.context?.contextWindow
     if (Number.isSafeInteger(size) && size > 0) result.context = { contextWindow: size }
     const reasoning = info.reasoning
@@ -58,32 +96,116 @@ export function createProviders(ctx, allowedProviders = []) {
   const routes = () => llm.listProviders().filter(p => text(p?.id, 503) && (p.id === CHAT || allowed.has(p.id)))
   const handler = connection.createSharedFetchHandler('/api')
   // In-process only. Neither paths nor request bodies come from the remote peer.
-  async function local(path, selection) {
+  async function local(path, selection, csrf) {
     const request = new Request(`http://localhost/api/chatgpt-${path}`, selection && {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(selection),
+      method: 'POST', headers: { 'content-type': 'application/json', ...(csrf && { 'x-chatgpt-reset-csrf': csrf }) }, body: JSON.stringify(selection),
     })
     const response = await handler.fetch(request, connection.browserPeer)
     if (!response.ok) throw unavailable()
     return response.json()
   }
 
+  const reportFor = id => local(`catalog-report?accountId=${encodeURIComponent(id)}`).catch(() => undefined)
   async function list({ id: provider, name }) {
+    if (provider !== CHAT) {
+      const models = await publicModels(llm, provider)
+      return models.length ? [{ id: `provider:${provider}`, provider, label: text(name) ? name : provider, models }] : []
+    }
+    const { accounts } = await local('accounts')
+    const cards = await Promise.all(accounts.filter(configured).map(async row => {
+      const quota = await local(`quota?accountId=${encodeURIComponent(row.id)}`).then(quotaInfo, () => ({}))
+      return { row, quota, report: await reportFor(row.id) }
+    }))
+    // The local reporter registers additional routes while fetching the cards.
     const models = await publicModels(llm, provider)
     if (!models.length) return []
-    if (provider !== CHAT) return [{ id: `provider:${provider}`, provider, label: text(name) ? name : provider, models }]
-    const { accounts } = await local('accounts')
-    return Promise.all(accounts.filter(configured).map(async row => ({
-      id: `chatgpt:${row.id}`, provider, label: text(row.label, 80) ? row.label : 'ChatGPT', models,
-      ...await local(`quota?accountId=${encodeURIComponent(row.id)}`).then(quotaInfo, () => ({})),
-    })))
+    const registered = new Set(cards.flatMap(({ report }) => Array.isArray(report?.models)
+      ? report.models.filter(m => m?.registration === 'registered').map(m => m.id) : []))
+    return cards.map(({ row, quota, report }) => ({
+      id: `chatgpt:${row.id}`, provider, label: text(row.label, 80) ? row.label : 'ChatGPT',
+      models: accountModels(models.filter(m => !registered.has(m.id) || report?.models?.some(r => r?.id === m.id && r.registration === 'registered')), report),
+      ...quota,
+    }))
   }
 
-  // One private, deterministic binding per slot, not one storage row per turn.
+  // Remote capabilities never carry the plugin's CSRF value, credit ID or nonce.
+  // Each transition requires a new token and explicit intent, and burns the
+  // previous token synchronously. A transport failure never retries a consume.
+  const tickets = new Map(), resetting = new Set()
+  function prune() {
+    for (const [key, ticket] of tickets) if (ticket.until <= Date.now()) tickets.delete(key)
+  }
+  function issue(ticket) {
+    if (tickets.size >= 4096 || ticket.until <= Date.now()) throw unavailable()
+    const token = randomBytes(32).toString('hex')
+    tickets.set(token, ticket)
+    return token
+  }
+  function resetId(accountId) {
+    const id = typeof accountId === 'string' && accountId.startsWith('chatgpt:') ? accountId.slice(8) : null
+    if (!slot(id) || !routes().some(r => r.id === CHAT)) throw unavailable()
+    return id
+  }
+  async function verifySlot(id) {
+    const { accounts } = await local('accounts')
+    if (!accounts.some(a => configured(a) && a.id === id)) throw unavailable()
+  }
+  async function resets(accountId) {
+    const id = resetId(accountId)
+    await verifySlot(id)
+    const view = await local(`resets?accountId=${encodeURIComponent(id)}`)
+    if (view?.accountId !== id || view.error || view.freshness !== 'fresh' || !hex64(view.csrfToken) ||
+        !Number.isSafeInteger(view.availableCount) || view.availableCount < 0 || !Number.isSafeInteger(view.fetchedAt) ||
+        !Array.isArray(view.credits) || view.credits.length > 1000) throw unavailable()
+    prune()
+    const available = view.credits.filter(c => c?.status === 'available' && c.resetType === 'codex_rate_limits' &&
+      text(c.id, 512) && (c.expiresAt === null || (typeof c.expiresAt === 'string' && Date.parse(c.expiresAt) > Date.now())))
+      .slice(0, view.availableCount)
+    if (tickets.size + available.length > 4096) throw unavailable()
+    const credits = available.map(c => ({ expiresAt: c.expiresAt, confirmation: issue({
+      id, stage: 0, creditId: c.id, csrf: view.csrfToken, until: Math.min(Date.now() + 120000, c.expiresAt ? Date.parse(c.expiresAt) : Infinity),
+    }) }))
+    return { accountId, availableCount: view.availableCount, credits, fetchedAt: view.fetchedAt }
+  }
+  async function reset(accountId, confirmation, signal) {
+    const id = resetId(accountId)
+    const { token, action } = confirmation ?? {}
+    prune()
+    const item = hex64(token) && tickets.get(token)
+    if (!item || resetting.has(id) || item.id !== id ||
+        !(action === ['begin','advance','consume'][item.stage] || (action === 'cancel' && item.stage > 0))) throw unavailable()
+    if (action === 'begin' && [...tickets.values()].some(t => t.id === id && t.stage > 0)) throw unavailable()
+    tickets.delete(token)
+    resetting.add(id)
+    try {
+      await verifySlot(id)
+      signal?.throwIfAborted()
+      if (item.until <= Date.now()) throw unavailable()
+      const result = await local('resets', { action, accountId: id, ...(item.stage ? {nonce:item.nonce} : {creditId:item.creditId}) }, item.csrf)
+      if (action === 'consume') {
+        const valid = result?.accountId === id && result.creditId === item.creditId &&
+          ['reset','nothing_to_reset','no_credit','already_redeemed'].includes(result.outcome)
+        return { accountId, outcome: valid ? result.outcome : 'unknown' }
+      }
+      if (result?.accountId !== id) throw unavailable()
+      if (action === 'cancel') {
+        if (result.aborted !== true) throw unavailable()
+        return {accountId, aborted: true}
+      }
+      if (result.stage !== item.stage + 1 || !text(result.nonce, 512) || result.nonce === item.nonce ||
+          result.credit?.id !== item.creditId || !Number.isSafeInteger(result.expiresAt)) throw unavailable()
+      const until = Math.min(item.until, result.expiresAt, Date.now() + 60000)
+      return { accountId, stage: result.stage, expiresAt: until,
+        confirmation: issue({ ...item, stage: result.stage, nonce: result.nonce, until }) }
+    } finally { resetting.delete(id) }
+  }
+
+  // One private, deterministic binding per slot. Persistent also isolates the
+  // turn deadline per remote chat. Never use a peer-supplied session directly.
   // No DSH session is created. Multi-account holds a lease during generation.
   // Coalesce first use so concurrent calls cannot race two select operations.
   const pending = new Map()
-  async function bind(id) {
-    const sessionId = 'tsnet_gateway_' + createHash('sha256').update(id).digest('hex')
+  async function bind(id, sessionId) {
     let snapshot = await local(`accounts?sessionId=${sessionId}`)
     const present = data => data.accounts.some(a => configured(a) && a.id === id)
     if (!present(snapshot)) throw unavailable()
@@ -93,13 +215,34 @@ export function createProviders(ctx, allowedProviders = []) {
     if (snapshot.sessionAccountId !== id || !present(snapshot)) throw unavailable()
     return sessionId
   }
-  function binding(id) {
-    if (!pending.has(id)) pending.set(id, bind(id).finally(() => pending.delete(id)))
-    return pending.get(id)
+  function binding(id, remoteChat) {
+    if (remoteChat !== undefined && !hex64(remoteChat)) throw unavailable()
+    const key = remoteChat === undefined ? id : JSON.stringify([id, remoteChat])
+    const sessionId = 'tsnet_gateway_' + createHash('sha256').update(key).digest('hex')
+    if (!pending.has(sessionId)) pending.set(sessionId, bind(id, sessionId).finally(() => pending.delete(sessionId)))
+    return pending.get(sessionId)
+  }
+
+  async function resolveRoute(accountId, model, signal) {
+    signal?.throwIfAborted()
+    const id = typeof accountId === 'string' && accountId.startsWith('chatgpt:') ? accountId.slice(8) : undefined
+    const provider = routes().find(p => p.id === CHAT ? slot(id) : accountId === `provider:${p.id}`)?.id
+    if (!provider || !text(model, 512) || !(await llm.isModelInCatalog(provider, model))) throw unavailable()
+    signal?.throwIfAborted()
+    return { id, provider }
   }
 
   let loading
   return {
+    resets, reset,
+    async validateMedia(accountId, model, signal) {
+      const { id, provider } = await resolveRoute(accountId, model, signal)
+      if (provider === CHAT) await verifySlot(id)
+      const info = await llm.resolveModelInfo(provider, model, signal)
+      signal?.throwIfAborted()
+      if (info?.provider !== provider || info.id !== model ||
+          !Array.isArray(info.inputModalities) || !info.inputModalities.includes('image')) throw unavailable()
+    },
     async catalog() {
       // An absent or broken plugin should not suppress unrelated allowed routes.
       // Share concurrent quota lookups, but never cache a stale account list.
@@ -109,14 +252,14 @@ export function createProviders(ctx, allowedProviders = []) {
     },
     async *stream(accountId, options) {
       const { model, signal, reasoningEffort, temperature, maxTokens, stop } = options
-      signal?.throwIfAborted()
-      const id = typeof accountId === 'string' && accountId.startsWith('chatgpt:') ? accountId.slice(8) : undefined
-      const provider = routes().find(p => p.id === CHAT ? slot(id) : accountId === `provider:${p.id}`)?.id
-      if (!provider || !text(model, 512) || !(await llm.isModelInCatalog(provider, model))) throw unavailable()
+      const { id, provider } = await resolveRoute(accountId, model, signal)
       const call = await llm.prepareCall({ provider, model, reasoningEffort, temperature, maxTokens, stop }, signal)
-      if (call.config.provider !== provider || call.config.model !== model) throw unavailable()
+      if (call.config.provider !== provider || call.config.model !== model ||
+          (reasoningEffort !== undefined && reasoningEffort !== call.config.reasoningEffort)) throw unavailable()
+      if (options.messages.some(message => message.content?.some(block => block.type === 'image')) &&
+          (!Array.isArray(call.inputModalities) || !call.inputModalities.includes('image'))) throw unavailable()
       signal?.throwIfAborted()
-      const sessionId = provider === CHAT ? await binding(id) : undefined
+      const sessionId = provider === CHAT ? await binding(id, reasoningEffort === 'persistent' ? options.sessionId : undefined) : undefined
       signal?.throwIfAborted()
       const messages = options.messages.map(message => message.role === 'assistant' && message.source?.replayState !== undefined
         ? { ...message, source: { ...message.source, provider } } : message)
