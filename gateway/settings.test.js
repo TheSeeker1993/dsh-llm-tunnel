@@ -29,7 +29,7 @@ function fixture() {
 
 test('default apply starts neither providers nor transport and projects only known fields', async () => {
   const f = fixture()
-  assert.deepEqual(inject, ['llm', 'connection', 'attachments'])
+  assert.deepEqual(inject, ['llm', 'connection', 'attachments', 'loader'])
   apply(f.ctx, { unknown: 'sensitive' })
   const res = await f.get()
   assert.equal(res.headers.get('cache-control'), 'no-store')

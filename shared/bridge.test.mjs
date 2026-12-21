@@ -101,7 +101,7 @@ test('large mixed tool screenshot and code pass over bounded frames; persistent 
   const work={attachments:{async saveImages([image]){assert.deepEqual(image.data,png);return [{attachmentId:'installed'}]}}}
   const ref={attachmentId:'sha256:'+'1'.repeat(64),bytes:png.length,mediaType:'image/png'}
   let actual
-  const {remote,wire}=setup(t,async function*(id,args){actual=args; yield end},undefined,{async validateMedia(){}},home,work)
+  const {remote,wire}=setup(t,async function*(id,args){actual=args; yield end},undefined,{async validateMedia(){},withImages:(_,dispatch)=>dispatch(work)},home,work)
   await remote.catalog()
   const messages=[{role:'user',content:[{type:'text',text:'a'.repeat(17*1024*1024)},{type:'file',attachment:{...ref,bytes:code.length,name:'game.js'}}]},
     {role:'tool',content:[{type:'image',attachment:ref}]}]

@@ -166,17 +166,23 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
       const args = request(payload.options, key=>cache.get(key,account))
       if (Boolean(msg.persistent)!==(args.reasoningEffort==='persistent')) throw Error('failed')
       if (msg.persistent && typeof msg.session==='string' && /^[a-f0-9]{64}$/.test(msg.session)) args.sessionId=msg.session
-      if (payload.attachments?.some(a=>a?.type==='image')) await providers.validateMedia(account,args.model,signal)
-      args.messages=await unpackAttachments(ctx,args.messages,payload.attachments,signal)
-      signal.throwIfAborted()
-      for await (const chunk of providers.stream(account,{...args,signal})) {
-        if (signal.aborted) return
-        if (!types.has(chunk.type)) throw Error('failed')
-        const done = chunk.type === 'finish'
-        send({id,op:'chunk',chunk:done ? finish(chunk,cache,account) : chunk})
-        if (done) return
+      async function dispatch(imageContext) {
+        args.messages=await unpackAttachments(imageContext,args.messages,payload.attachments,signal)
+        signal.throwIfAborted()
+        for await (const chunk of providers.stream(account,{...args,signal})) {
+          if (signal.aborted) return
+          if (!types.has(chunk.type)) throw Error('failed')
+          if (chunk.type === 'finish') return finish(chunk,cache,account)
+          send({id,op:'chunk',chunk})
+        }
+        throw Error('Missing finish')
       }
-      throw Error('Missing finish')
+      let end
+      if (payload.attachments?.some(a=>a?.type==='image')) {
+        await providers.validateMedia(account,args.model,signal)
+        end=await providers.withImages(signal,dispatch)
+      } else end=await dispatch({})
+      if (!signal.aborted) send({id,op:'chunk',chunk:end})
     } catch (e) {
       if (!signal.aborted) send({id,op:'error',code:e?.code==='REMOTE_ATTACHMENT'?'attachment':e?.message === ERRORS.size ? 'size':'failed'})
     } finally {
