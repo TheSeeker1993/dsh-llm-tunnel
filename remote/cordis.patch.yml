@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-llm-remote
+      name: dsh-llm-remote
+      config: { enabled: false, peer: '' }

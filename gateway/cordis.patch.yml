@@ -1,0 +1,7 @@
+- insert:
+    - id: dsh-llm-gateway
+      name: dsh-llm-gateway
+      config:
+        enabled: false
+        peer: ''
+        allowedProviders: []

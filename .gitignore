@@ -1,0 +1,13 @@
+/.tools/
+/dist/
+*.exe
+*.tgz
+*.zip
+THIRD_PARTY_NOTICES.txt
+node_modules/
+llm-tunnel-state/
+.env*
+*.key
+*.pem
+*.conf
+*.state
