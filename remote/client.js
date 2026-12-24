@@ -61,6 +61,7 @@ window.__ModuleLoader__.load({
         warning: 'Локальные модели работают напрямую с этого компьютера. Удалённые — только через шлюз, без автоматического переключения.',
         notice: 'Шлюз получает историю, результаты инструментов, код и изображения. Начиная с версии 1.2.1 шлюз очищает временные копии изображений после запроса. Для других файлов передаётся путь к копии для домашних инструментов.',
         running: 'Запросы', queued: 'В очереди', capacity: 'Лимит одновременных запросов',
+        heavy:'Из них крупных', heavyHint:'Крупные истории: до 2 одновременно на аккаунт, 4 на туннель. Ожидание до 10 минут.',
         agents: 'Субагенты', agentsHint: 'Общий выбор для новых независимых субагентов, если ведущий не указал модель. Не меняет основной чат, уже запущенных агентов и ответвления (fork).',
         autoAgents: 'Аккаунт текущего чата', autoHint: 'В удалённом ChatGPT новые независимые субагенты остаются на аккаунте чата даже при исчерпании квоты. Ведущий выбирает доступный уровень Sol (low, medium, high, xhigh) или Astra high для диагностики. Persistent автоматически не включается.',
         manualAgents: 'Общие настройки DSH', autoScope: 'Общие настройки действуют в локальных чатах и у других провайдеров. В удалённом ChatGPT они не меняют аккаунт. Ограничения DSH сохраняются.',
@@ -110,6 +111,7 @@ window.__ModuleLoader__.load({
         warning: 'Local models connect directly. Remote models use only the gateway, without automatic fallback.',
         notice: 'The gateway receives history, tool results, code and images. Gateway 1.2.1 and later clean up temporary images after the request. Other files share a read-only path for home tools.',
         running: 'Requests', queued: 'Queued', capacity: 'Concurrent request limit',
+        heavy:'Large requests', heavyHint:'Large histories: 2 per account, 4 per tunnel. Up to 10 minutes in the queue.',
         agents: 'Subagents', agentsHint: 'Shared default for new independent subagents unless the lead specifies a model. Does not change the main chat, existing agents or forks.',
         autoAgents: 'Use the current chat account', autoHint: 'New independent subagents in remote ChatGPT stay on the chat account even when quota runs out. The lead chooses an available Sol effort (low, medium, high, xhigh) or Astra high for diagnostics. Persistent is never automatic.',
         manualAgents: 'Shared DSH settings', autoScope: 'Shared settings apply to local chats and other providers. They do not switch remote ChatGPT accounts. DSH restrictions still apply.',
@@ -159,6 +161,7 @@ window.__ModuleLoader__.load({
         warning: '本地模型直接连接。远程模型只能通过网关访问，不自动切换。',
         notice: '网关接收历史、工具结果、代码和图片。网关 1.2.1 及以上版本会在请求结束后清理临时图片。其他文件仅提供供本地工具使用的只读路径。',
         running: '运行中的请求', queued: '排队中', capacity: '并发请求上限',
+        heavy:'其中大型请求', heavyHint:'大型请求每个账户最多并行 2 个，隧道共 4 个。最多排队 10 分钟。',
         agents: '子智能体', agentsHint: '新建独立子智能体的通用默认模型，除非主智能体另行指定。不更改主会话、已启动的智能体或分支（fork）。',
         autoAgents: '使用当前会话的账号', autoHint: '远程 ChatGPT 的新独立子智能体会使用当前会话的账号，即使额度耗尽也不自动切换。主智能体根据可用性选择 Sol（low、medium、high、xhigh）或用 Astra high 进行诊断。不自动启用 Persistent。',
         manualAgents: 'DSH 通用设置', autoScope: '通用设置适用于本地会话和其他提供商，不会切换远程 ChatGPT 的账号。DSH 限制仍然有效。',
@@ -272,7 +275,9 @@ window.__ModuleLoader__.load({
       if (data?.state !== 'connected' || ![data.active,data.limit,data.queued].every(n=>Number.isSafeInteger(n) && n>=0) || !data.limit) return null
       return h('div',{style:{...row,...muted,fontSize:12,fontVariantNumeric:'tabular-nums'}},
         h('span',{title:t('capacity')}, `${t('running')}: ${data.active} / ${data.limit}`),
-        h('span',{style:data.queued ? {color:accent} : undefined},`${t('queued')}: ${data.queued}`))
+        h('span',{style:data.queued ? {color:accent} : undefined},`${t('queued')}: ${data.queued}`),
+        (data.heavyActive>0 || data.heavyQueued>0) && h('span',{title:t('heavyHint')},`${t('heavy')}: ${data.heavyActive} · ${t('queued')}: ${data.heavyQueued}`),
+        data.heavyQueued>0 && h('span',{style:{flexBasis:'100%'}},t('heavyHint')))
     }
 
     const agentModelLabel = m => [display(m),size(m) ? `${size(m)}k` : ''].filter(Boolean).join(' · ')

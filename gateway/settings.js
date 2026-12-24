@@ -31,8 +31,11 @@ function parseSettings({ enabled, peer, allowedProviders }) {
 
 function snapshot(bridge) {
   if (!bridge) return { state: 'closed' }
-  const { state, ip, message, url, active, queued, limit } = bridge.status()
+  const { state, ip, message, url, active, queued, limit, diagnostics } = bridge.status()
   const status = { state, ip, message, active, queued, limit }
+  if (diagnostics) status.diagnostics={completed:diagnostics.completed,failed:diagnostics.failed,
+    errors:diagnostics.errors.slice(0,32).map(({ref,time,stage,ms,messageCount,imageCount,requestBytes,code,status})=>
+      ({ref,time,stage,ms,messageCount,imageCount,requestBytes,code,status}))}
   if (state === 'login' && typeof url === 'string' && /^https:\/\/login\.tailscale\.com\//.test(url)) status.url = url
   return status
 }

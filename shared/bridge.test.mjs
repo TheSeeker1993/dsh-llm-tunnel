@@ -4,7 +4,7 @@ import {PassThrough} from 'node:stream'
 import {EventEmitter} from 'node:events'
 import {createProviders} from '../gateway/providers.js'
 import {createRemote,provider} from '../remote/adapter.js'
-import {createBridge} from './bridge.mjs'
+import {createBridge,safeFailure} from './bridge.mjs'
 
 const options = {model:'one',messages:[{role:'user',content:[{type:'text',text:'Hi'}]}]}
 const end = {type:'finish',reason:{kind:'stop'}}
@@ -212,8 +212,115 @@ test('stale channel and malformed request ignored; failure sanitized',async t=>{
   server.event({channel:'old',data:{v:1,id:'a'.repeat(36),op:'catalog'}})
   server.event({channel:'one',data:{v:1,id:'bad',op:'catalog'}})
   assert.equal(wire.length,0)
-  await assert.rejects(Array.fromAsync(remote.stream('a',options)),/отклонил/)
+  const [failed]=await Array.fromAsync(remote.stream('a',options))
+  assert.equal(failed.reason.failure.code,'GATEWAY_STREAM')
   assert.doesNotMatch(wire.join(''),/SECRET/)
+})
+test('preserve DSH failure semantics and bounded retry signals without raw provider data',()=>{
+  for (const code of ['AUTH','QUOTA','CONTEXT_WINDOW_EXCEEDED','SERVER','TIMEOUT','ABORTED','INVALID_REQUEST',
+    'EMPTY_RESPONSE','RATE_LIMIT','TRANSPORT','PI_AI_ERROR','UNKNOWN_MODEL','REASONING_DEADLINE_EXCEEDED']) {
+    assert.equal(safeFailure({code}).code,code)
+  }
+  for(const [status,code] of [[401,'AUTH'],[403,'AUTH'],[429,'RATE_LIMIT'],[408,'TIMEOUT'],[503,'SERVER'],[413,'REQUEST_TOO_LARGE'],[400,'INVALID_REQUEST']]) {
+    const failure=safeFailure({code:'UNKNOWN',status,message:'SECRET',providerRetryAfterMs:4031.3,requestId:'SECRET'})
+    assert.equal(failure.code,code);assert.equal(failure.status,status);assert.equal(failure.providerRetryAfterMs,4032)
+    assert.doesNotMatch(JSON.stringify(failure),/SECRET/)
+  }
+  assert.equal(safeFailure({code:'QUOTA',status:429}).code,'QUOTA')
+  assert.equal(safeFailure({code:'insufficient_quota',status:429}).code,'QUOTA')
+  assert.equal(safeFailure({status:400,code:'SERVER'}).code,'INVALID_REQUEST')
+  assert.equal(safeFailure({status:500},'aborted').code,'ABORTED')
+  for(const code of ['constructor','__proto__','secret-token',null]) {
+    const result=safeFailure({code,status:123456,providerRetryAfterMs:Infinity,message:'SECRET'})
+    assert.equal(result.code,'REMOTE_UNCLASSIFIED');assert.equal(result.status,undefined);assert.equal(result.providerRetryAfterMs,undefined)
+  }
+  for(const [message,code] of [['context_length_exceeded','CONTEXT_WINDOW_EXCEEDED'],['too many images','IMAGE_LIMIT'],
+    ['invalid_image_format','INVALID_IMAGE'],['content_policy_violation','CONTENT_FILTER'],['payload too large','REQUEST_TOO_LARGE']]) {
+    assert.equal(safeFailure({message,code:'INVALID_REQUEST',status:400}).code,code)
+  }
+})
+test('correlate gateway and client errors, never retain raw data or retry a call',async t=>{
+  let count=0
+  const {remote,gateway,wire}=setup(t,async function*(){
+    count++
+    if(count===1) throw Object.assign(Error('SECRET'),{code:'ECONNRESET'})
+    yield {type:'finish',reason:{kind:'error',failure:{code:'CONTEXT_WINDOW_EXCEEDED',message:'SECRET',requestId:'SECRET'}}}
+  })
+  for(let i=0;i<34;i++) {
+    const [finish]=await run(remote,'slot')
+    const failure=finish.reason.failure, row=gateway.status().diagnostics.errors[0]
+    assert.equal(failure.code,i===0?'TRANSPORT':'CONTEXT_WINDOW_EXCEEDED')
+    assert.equal(row.code,failure.code);assert.ok(failure.message.includes(row.ref));assert.equal(row.messageCount,1)
+  }
+  assert.equal(count,34);assert.equal(gateway.status().diagnostics.failed,34);assert.equal(gateway.status().diagnostics.errors.length,32)
+  assert.doesNotMatch(JSON.stringify(gateway.status())+wire.join(''),/SECRET/)
+})
+
+function largeHistory() {
+  const total=3098335, barrier=Promise.withResolvers(), arrived=Promise.withResolvers()
+  const home={attachments:{async readImage(ref){const data=Buffer.alloc(ref.bytes,1);data.set([255,216,255]);return {data}}}}
+  const work={attachments:{async saveImages(inputs){return inputs.map(({data})=>({attachmentId:'local-only',bytes:data.length}))}}}
+  const messages=Array.from({length:591},(_,i)=>({role:'tool',content:[i<53 ? {type:'image',attachment:{
+    attachmentId:'sha256:'+i.toString(16).padStart(64,'0'),mediaType:'image/jpeg',bytes:Math.floor(total/53)+(i<total%53?1:0)}}:{type:'text',text:'a'.repeat(675)}]}))
+  return {total,barrier,arrived,home,work,messages}
+}
+test('591 messages with 53 synthetic images alongside 40 other requests arrive intact', {timeout:15000},async t=>{
+  const {total,barrier,arrived,home,work,messages}=largeHistory()
+  let received,started=0
+  const {remote,gateway,wire}=setup(t,async function*(id,args){
+    if(id==='large') received=args.messages
+    if(++started===32) arrived.resolve()
+    await barrier.promise;yield end
+  },undefined,{async validateMedia(){},withImages:(_,dispatch)=>dispatch(work)},home,work)
+  await remote.catalog()
+  const jobs=[Array.fromAsync(remote.stream('large',{...options,messages})),...Array.from({length:40},(_,i)=>run(remote,i))]
+  await arrived.promise
+  assert.deepEqual(counts(remote),[32,9,32]);assert.equal(received.length,591)
+  const images=received.flatMap(m=>m.content).filter(b=>b.type==='image')
+  assert.equal(images.length,53);assert.equal(images.reduce((n,b)=>n+b.attachment.bytes,0),total)
+  assert.ok(wire.filter(s=>JSON.parse(s).data.op==='part').length>=4)
+  barrier.resolve();await Promise.all(jobs)
+  assert.equal(gateway.status().diagnostics.completed,41);assert.equal(gateway.status().diagnostics.failed,0)
+})
+
+test('12 large histories on three accounts drain without cross-talk or duplicate dispatch', {timeout:25000},async t=>{
+  const {total,barrier,arrived,home,work,messages}=largeHistory()
+  const started=[],active=new Map()
+  const {remote,gateway,wire}=setup(t,async function*(id,args){
+    active.set(id,(active.get(id)??0)+1)
+    started.push({id,key:args.system,count:args.messages.length,bytes:args.messages.reduce((n,m)=>n+(m.content[0].attachment?.bytes??0),0),
+      concurrent:active.get(id),all:[...active.values()].reduce((a,b)=>a+b,0)})
+    if(started.length===4) arrived.resolve()
+    await barrier.promise;await nextTurn();active.set(id,active.get(id)-1)
+    yield {type:'text-delta',text:args.system,index:0};yield end
+  },undefined,{async validateMedia(){},withImages:(_,dispatch)=>dispatch(work)},home,work)
+  await remote.catalog()
+  const jobs=Array.from({length:12},(_,i)=>Array.fromAsync(remote.stream(String(i%3),{...options,messages,system:`job-${i}`})))
+  await arrived.promise;assert.deepEqual(counts(remote),[4,8,32]);barrier.resolve()
+  const result=await Promise.all(jobs)
+  assert.equal(started.length,12)
+  for (const [i,chunks] of result.entries()) {
+    assert.equal(chunks[0].text,`job-${i}`);assert.equal(chunks[1].reason.kind,'stop')
+    const r=started.find(r=>r.key===`job-${i}`)
+    assert.equal(r.id,String(i%3));assert.equal(r.count,591);assert.equal(r.bytes,total)
+    assert.ok(r.concurrent<=2 && r.all<=4)
+  }
+  assert.ok(wire.every(line=>Buffer.byteLength(line)<5*1024*1024))
+  assert.equal(gateway.status().diagnostics.completed,12);assert.deepEqual(counts(remote),[0,0,32])
+})
+
+test('heavy requests respect both limits, small jobs pass and cancellation releases the slot',async t=>{
+  const h=hold(), {remote}=setup(t,async function*(id,args){yield* h.stream(args.system,args)})
+  await remote.catalog()
+  const start=(id,signal)=>Array.fromAsync(remote.stream(id[0],{...options,system:id,signal,messages:Array(400).fill(options.messages[0])}))
+  const stop=new AbortController(), first=start('A1',stop.signal)
+  const jobs=['A2','A3','B1','B2','C1'].map(id=>start(id))
+  jobs.push(Array.fromAsync(remote.stream('A',{...options,system:'small'})))
+  await nextTurn();assert.deepEqual(h.started,['A1','A2','B1','B2','small'])
+  assert.equal(remote.status().heavyActive,4);assert.equal(remote.status().heavyQueued,2)
+  stop.abort();await assert.rejects(first,{name:'AbortError'});await nextTurn();assert.equal(h.started.at(-1),'A3')
+  h.release('B1');await nextTurn();assert.equal(h.started.at(-1),'C1');h.all();await Promise.all(jobs)
+  assert.equal(remote.status().heavyActive,0);assert.equal(remote.status().heavyQueued,0)
 })
 test('helper login must use Tailscale origin',t=>{
   const {remote,client}=setup(t)

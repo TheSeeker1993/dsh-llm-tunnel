@@ -15,6 +15,8 @@ window.__ModuleLoader__.load({
       loading: 'Загрузка…', starting: 'Запуск…', login: 'Нужна авторизация', signIn: 'Войти в Tailscale',
       ready: 'Шлюз готов', connected: 'Клиент подключён', disconnected: 'Нет связи с клиентом',
       running: 'Активные запросы', capacity: 'Лимит одновременных запросов',
+      results:'Ответы моделей с запуска шлюза', ok:'успешно', failed:'ошибок и остановок', recent:'Последние ошибки и остановки (до 32, только в памяти)',
+      messages:'сообщений', images:'изображений', size:'МиБ', seconds:'с', provider:'провайдер', media:'проверка модели', attachments:'вложения', request:'запрос', delivery:'ответ',
       closed: 'Шлюз остановлен', disabled: 'Шлюз выключен', error: 'Ошибка шлюза',
       save: 'Сохранить', saved: 'Сохранено', saving: 'Сохранение…',
       stale: 'Настройки изменились. Проверьте текущие значения.', busy: 'Дождитесь сохранения.',
@@ -35,6 +37,8 @@ window.__ModuleLoader__.load({
       loading: 'Loading…', starting: 'Starting…', login: 'Sign-in required', signIn: 'Sign in to Tailscale',
       ready: 'Gateway ready', connected: 'Client connected', disconnected: 'Client disconnected',
       running: 'Active requests', capacity: 'Concurrent request limit',
+      results:'Model responses since gateway startup', ok:'successful', failed:'errors and stops', recent:'Recent errors and stops (up to 32, in memory only)',
+      messages:'messages', images:'images', size:'MiB', seconds:'s', provider:'provider', media:'model check', attachments:'attachments', request:'request', delivery:'delivery',
       closed: 'Gateway stopped', disabled: 'Gateway disabled', error: 'Gateway error',
       save: 'Save', saved: 'Saved', saving: 'Saving…',
       stale: 'Settings changed. Review the current values.', busy: 'A save is in progress.',
@@ -131,7 +135,7 @@ window.__ModuleLoader__.load({
             } catch { setNotice('saveFailed') }
             finally { setBusy(false) }
           }
-          const status = data?.status
+          const status = data?.status, stats=status?.diagnostics
           const state = offline ? 'offline' : !data ? 'loading' : data.settings.enabled ? status.state : 'disabled'
           return h('section', { style: { ...stack, gap: 20, fontSize: 14, lineHeight: 1.5, overflowWrap: 'anywhere' } },
             h('div', { role: 'status', style: { ...stack, background: 'var(--dsw-alias-bg-layer-1)', padding: 16,
@@ -145,6 +149,12 @@ window.__ModuleLoader__.load({
             state === 'login' && status.url && h('a', { href: status.url, target: '_blank', rel: 'noopener noreferrer',
               style: { color: 'var(--dsw-alias-brand-primary)' } }, t('signIn')),
             !offline && status?.message && h('span', { style: secondary }, status.message)),
+            !offline && stats && h('div',{style:stack},
+              h('div',null,`${t('results')}: ${stats.completed} ${t('ok')} · ${stats.failed} ${t('failed')}`),
+              stats.errors.length>0 && h('details',null,h('summary',{style:{cursor:'pointer'}},t('recent')),
+                h('ol',{style:{...stack,paddingInlineStart:20,maxHeight:320,overflow:'auto'}},stats.errors.map(e=>h('li',{key:e.ref},
+                  h('strong',null,`${new Date(e.time).toLocaleString()} · ${e.code}${e.status?' · HTTP '+e.status:''}`),
+                  h('div',{style:secondary},`${e.ref} · ${t(e.stage)} · ${(e.ms/1000).toFixed(1)} ${t('seconds')} · ${e.messageCount} ${t('messages')} · ${e.imageCount} ${t('images')} · ${(e.requestBytes/1048576).toFixed(2)} ${t('size')}`)))))),
             data && h(Editor, { key: data.nonce, t, settings: data.settings, busy, save, clear: () => setNotice('') }),
             busy && h('progress', { 'aria-label': t('saving') }),
             notice && h('div', { role: 'status', style: notice === 'saved' ? secondary : errorStyle }, t(notice)))

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { installDefaults } from './defaults.js'
 import { installAgentPreferences } from './agents.js'
+import { AttachmentError } from './attachments.mjs'
 import { createRemote, hasAttachments, provider, validPeer } from './adapter.js'
 
 export const name = 'dsh-llm-remote'
@@ -12,13 +13,26 @@ export async function* routeAttachments(options, next, adapter) {
     try { return yield* adapter.stream(options) }
     catch (error) {
       options.signal?.throwIfAborted()
-      yield { type:'finish', reason:{kind:'error',failure:{code:'REMOTE_ATTACHMENT',
-        message:error?.code==='REMOTE_ATTACHMENT' ? error.message : 'Ошибка передачи вложения. Проверьте связь, версию шлюза, формат и поддержку изображений моделью.'}} }
+      const failure=attachmentFailure(error)
+      yield {type:'finish',reason:{kind:'error',failure}}
       return
     }
   }
   // Explicit local routes are owned by their normal DSH adapters, even offline.
   yield* next()
+}
+
+function attachmentFailure(error) {
+  if (error instanceof AttachmentError) return {code:'REMOTE_ATTACHMENT',message:error.message}
+  const message=error?.message
+  if (['Нет связи с удалённым шлюзом. Запрос не повторён.','Remote LLM is not connected. Check Settings → LLM · Client.',
+       'Remote LLM disconnected','Gateway is unavailable'].includes(message)) return {code:'TRANSPORT',message:'Нет связи с рабочим шлюзом.'}
+  if (message==='Remote account or model unavailable. Select it again.') return {code:'REMOTE_ROUTE',message:'Аккаунт или модель недоступны на шлюзе.'}
+  if (message==='Шлюз занят. Повторите позже.' || message==='Очередь туннеля заполнена. Запрос не отправлен.') return {code:'RATE_LIMIT',message}
+  if (message==='Истекло время ожидания в очереди туннеля. Запрос не отправлен.' || message==='Превышено время ожидания ответа шлюза.') return {code:'TIMEOUT',message}
+  if (message==='Сообщение превышает допустимый размер канала.') return {code:'TUNNEL_SIZE',message}
+  if (message==='Шлюз отклонил запрос. Проверьте аккаунт и модель.') return {code:'REMOTE_ROUTE',message}
+  return {code:'REMOTE_ATTACHMENT',message:'Ошибка передачи вложения. Проверьте версию шлюза, формат и поддержку изображений моделью.'}
 }
 
 function loginUrl(raw) {
@@ -82,9 +96,9 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         try { accounts = (await remote.read(request.signal, query.has('refresh'))).rows }
         catch { catalogError = true }
       }
-      const { state, ip, url, message, active, queued, limit } = bridge?.status() ?? { state: 'disabled' }
+      const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued } = bridge?.status() ?? { state: 'disabled' }
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
-        message, active, queued, limit, agentPolicy:agents?.get()??null, autoAgents:agents?.routing?.enabled()??false,
+        message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null, autoAgents:agents?.routing?.enabled()??false,
         ticket:agents?.routing?.ticket(query.get('sessionId'))??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
   }

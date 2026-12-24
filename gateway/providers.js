@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 const CHAT = 'chatgpt-session'
-const unavailable = () => new Error('Provider, account or model unavailable')
+const unavailable = () => Object.assign(new Error('Provider, account or model unavailable'),{code:'REMOTE_ROUTE'})
 const text = (value, max = 256) => typeof value === 'string' && value.trim() !== '' &&
   value.length <= max && !/[\x00-\x1f\x7f]/.test(value)
 const slot = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(id)

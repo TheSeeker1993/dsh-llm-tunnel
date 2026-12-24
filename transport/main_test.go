@@ -124,3 +124,108 @@ func TestStream(t *testing.T) {
 		t.Fatal("clean EOF treated as error")
 	}
 }
+
+type capture chan []byte
+
+func (c capture) Write(data []byte) (int, error) {
+	c <- bytes.Clone(data)
+	return len(data), nil
+}
+
+// Exercise the real framing, channel validation and socket writers, not the
+// live Tailscale identity. No model or external endpoint is involved.
+func TestTCP32(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ln.SetDeadline(time.Now().Add(5 * time.Second))
+	client, err := net.DialTimeout("tcp4", ln.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server, err := ln.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if server.RemoteAddr().String() != client.LocalAddr().String() {
+		t.Fatal("unexpected peer")
+	}
+	type side struct {
+		id  string
+		w   *io.PipeWriter
+		out capture
+	}
+	start := func(conn net.Conn) side {
+		out := make(capture, 70)
+		b := &bridge{out: out, cancel: cancel}
+		ch := b.claim(ctx, conn, netip.MustParseAddr("127.0.0.1"))
+		if ch == nil {
+			t.Fatal("claim")
+		}
+		<-out
+		r, w := io.Pipe()
+		t.Cleanup(func() { w.Close(); r.Close(); waitDone(t, ch.done) })
+		go b.input(ctx, lines(r))
+		return side{ch.id, w, out}
+	}
+	home, work := start(client), start(server)
+	type frame struct {
+		ID   string `json:"id"`
+		Op   string `json:"op"`
+		Body string `json:"body"`
+	}
+	send := func(s side, f frame) {
+		data, _ := json.Marshal(f)
+		if _, e := fmt.Fprintf(s.w, "{\"channel\":%q,\"data\":%s}\n", s.id, data); e != nil {
+			cancel()
+		}
+	}
+	read := func(s side) frame {
+		var envelope struct {
+			Channel string
+			Data    frame
+		}
+		select {
+		case raw := <-s.out:
+			if json.Unmarshal(raw, &envelope) != nil || envelope.Channel != s.id {
+				t.Fatal("invalid envelope")
+			}
+		case <-ctx.Done():
+			t.Fatal("TCP deadline")
+		}
+		return envelope.Data
+	}
+	keys := make(map[string]string)
+	for i := 0; i < 32; i++ {
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		body := strings.Repeat(fmt.Sprintf("%04d", i), 65536)
+		keys[id] = body
+		go send(home, frame{id, "stream", body})
+	}
+	var requests []frame
+	for i := 0; i < 32; i++ {
+		f := read(work)
+		if f.Op != "stream" || keys[f.ID] != f.Body || f.Body == "" {
+			t.Fatal("missing, mixed or duplicate request")
+		}
+		delete(keys, f.ID)
+		requests = append(requests, f)
+	}
+	// No responses until all 32 distinct requests have reached the server.
+	for i := 31; i >= 0; i-- {
+		f := requests[i]
+		send(work, frame{f.ID, "chunk", f.Body})
+	}
+	for i := 31; i >= 0; i-- {
+		f := read(home)
+		if f.Op != "chunk" || f.ID != requests[i].ID || f.Body != requests[i].Body {
+			t.Fatal("wrong reply")
+		}
+	}
+}

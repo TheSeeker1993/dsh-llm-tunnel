@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { validPeer, catalogFor, createRemote, provider } from './adapter.js'
-import { mount, settingsRoute } from './index.js'
+import { mount, settingsRoute, routeAttachments } from './index.js'
 
 const peer = '100.64.1.2'
 const account = { id: 'alice', provider: 'upstream', label: 'Alice', plan: 'Plus', limits: [{ label: '5h', remaining: 0, resetAt: 12345 }],
@@ -119,7 +119,7 @@ test('local routes stay available even during enrollment; only remote attachment
   for (const config of [{}, { enabled: true }, { enabled: true, peer }]) {
     let guard, registered, started, cleanup
     const ctx = { fiber: {}, connection: { fetch: { register() {} } }, loader: { import: async () => ({ LlmAdapter: class {} }) },
-      llm: { registerAdapter(routes) { registered = routes } }, effect(fn) { cleanup = fn() },
+      llm: { registerAdapter(routes) { registered = routes } }, effect(fn) { cleanup = fn() }, emit(){},
       on(event, handler) { assert.equal(event, 'llm/stream'); guard = handler } }
     await mount(ctx, config, options => { started = options; return fixture().bridge })
     if (config.enabled) {
@@ -133,11 +133,22 @@ test('local routes stay available even during enrollment; only remote attachment
       assert.equal(count, 3); count = 0
       for (const type of ['file', 'image']) {
         const blocked = await collect(guard({ provider, messages: [{ role: 'user', content: [{ type }] }] }, next))
-        assert.equal(blocked[0].reason.failure.code, 'REMOTE_ATTACHMENT'); assert.equal(count, 0)
+        assert.equal(blocked[0].reason.failure.code, config.peer?'REMOTE_ROUTE':'TRANSPORT'); assert.equal(count, 0)
       }
       assert.deepEqual(await collect(guard({ provider, messages: [] }, next)), [finish]); assert.equal(count, 1)
     } else assert.deepEqual([guard, started, registered], [undefined, undefined, undefined])
     cleanup()
+  }
+})
+
+test('image calls preserve upstream failures; local I/O and transport are not conflated',async()=>{
+  const options={provider,messages:[{content:[{type:'image'}]}]}
+  const upstream={type:'finish',reason:{kind:'error',failure:{code:'CONTEXT_WINDOW_EXCEEDED',message:'context'}}}
+  assert.deepEqual(await collect(routeAttachments(options,null,{async *stream(){yield upstream}})),[upstream])
+  for (const [message,code] of [['Remote LLM disconnected','TRANSPORT'],['Шлюз занят. Повторите позже.','RATE_LIMIT'],
+    ['Превышено время ожидания ответа шлюза.','TIMEOUT'],['Сообщение превышает допустимый размер канала.','TUNNEL_SIZE'],['SECRET','REMOTE_ATTACHMENT']]) {
+    const [chunk]=await collect(routeAttachments(options,null,{async *stream(){throw Object.assign(Error(message),{code:'REMOTE_ATTACHMENT'})}}))
+    assert.equal(chunk.reason.failure.code,code);assert.doesNotMatch(chunk.reason.failure.message,/SECRET/)
   }
 })
 
