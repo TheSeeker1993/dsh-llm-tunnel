@@ -148,6 +148,61 @@ test('stale failures, canceled jobs and reconnect cannot downgrade fresh setting
   assert.equal(count,4);assert.deepEqual(remote.status().lanes,[])
 })
 
+test('catalog errors wait on their own step without freezing other models on the same account',async t=>{
+  const {remote}=setup(t,async function*(id,args){yield args.system==='catalog'?failure('CATALOG_TIMEOUT'):end})
+  const [first]=await dispatch(remote,'A','catalog')
+  assert.equal(first.reason.failure.providerRetryAfterMs,11000)
+  assert.deepEqual(remote.status().lanes,[])
+  assert.deepEqual(await dispatch(remote,'A','standard'),[end])
+})
+
+test('diagnostic counters isolate offload, cancellation and recovered failures within one step and route',async t=>{
+  const {remote,gateway,wire}=lanesWith(t,async function*(id,args){
+    assert.equal(args.stepToken,undefined)
+    if (args.system==='partial') {yield {type:'text-delta',text:'x',index:0};yield failure('TRANSPORT')}
+    else if (args.system==='offload') yield failure('IMAGE_OFFLOAD_REQUIRED',{offloadImages:10})
+    else if (args.system==='catalog') yield failure('CATALOG_TIMEOUT')
+    else if (args.system==='abort') yield {type:'finish',reason:{kind:'aborted',failure:{code:'ABORTED'}}}
+    else yield end
+  },()=>({adaptive:false}))
+  await remote.catalog()
+  const token='c'.repeat(32)
+  const send=(system,stepToken=token,account='a',model='one')=>Array.fromAsync(remote.stream(account,{...options,model,system,stepToken,sessionId:'private-id'}))
+  const stats=()=>gateway.status().diagnostics
+  await send('offload');await send('abort','d'.repeat(32));await send('partial');await send('catalog')
+  let d=stats();assert.equal(d.failed,2);assert.equal(d.aborted,1);assert.equal(d.offloads,1)
+  assert.equal(d.errors.length,2);assert.equal(d.offloadEvents[0].offloadImages,10)
+  assert.equal(d.errors[0].retryAfterMs,11000);assert.equal(d.errors[1].partial,true)
+  await send('ok','b'.repeat(32));await send('ok',token,'b');await send('ok',token,'a','other')
+  assert.equal(stats().recovered,0)
+  await send('ok');await send('ok');d=stats()
+  assert.equal(d.completed,5);assert.equal(d.recovered,2);assert.ok(d.errors.every(row=>row.recoveredAt>=row.time))
+  assert.ok(!JSON.stringify(d).includes(token));assert.ok(!wire.join('').includes('private-id'))
+})
+
+test('old peers, fake tokens, reconnect and a later independent success cannot claim recovery',async t=>{
+  const {remote,gateway,client,server,wire}=lanesWith(t,async function*(id,args){yield args.system==='bad'?failure('TIMEOUT'):end},()=>({adaptive:false}))
+  const send=(system,stepToken)=>Array.fromAsync(remote.stream('a',{...options,system,stepToken}))
+  const key='1'.repeat(32)
+  await send('bad',key);await send('ok',key)
+  await remote.catalog();await send('bad','not-a-token');await send('ok','not-a-token')
+  assert.ok(!wire.join('').includes('stepToken'))
+  await send('bad',key)
+  for (const p of [client,server]) p.event({event:'connected',channel:'two'})
+  await remote.catalog();await send('ok',key)
+  assert.equal(gateway.status().diagnostics.recovered,0)
+})
+
+test('nested network exceptions are classified without leaking secrets or overriding auth',()=>{
+  for (const [code,result] of [['UND_ERR_SOCKET','TRANSPORT'],['ECONNRESET','TRANSPORT'],['UND_ERR_HEADERS_TIMEOUT','TIMEOUT']]) {
+    const raw=Object.assign(new TypeError('secret'),{cause:{code,message:'secret'}})
+    assert.equal(safeFailure(raw).code,result);assert.doesNotMatch(JSON.stringify(safeFailure(raw)),/secret/)
+    assert.equal(safeFailure({...raw,status:401}).code,'AUTH')
+    assert.equal(safeFailure({...raw,code:'QUOTA'}).code,'QUOTA')
+  }
+  assert.equal(safeFailure({status:425}).code,'SERVER')
+})
+
 test('legacy peers cannot trigger repeated permanent offloads',async t=>{
   const {remote}=setup(t,async function*(){yield failure('IMAGE_OFFLOAD_REQUIRED',{offloadImages:10})},undefined,{}, {}, {},msg=>delete msg.imageOffload)
   const [finish]=await run(remote,'slot')
@@ -219,6 +274,7 @@ test('abort releases both slots while reader is paused on a partial response',{t
   const ctrl=new AbortController(),stream=remote.stream('a',{...options,signal:ctrl.signal})
   await stream.next();ctrl.abort();await nextTurn()
   assert.deepEqual(counts(remote),[0,0,32]);assert.deepEqual(counts(gateway),[0,0,32])
+  assert.equal(gateway.status().diagnostics.aborted,1);assert.equal(gateway.status().diagnostics.failed,0)
   await assert.rejects(stream.next(),{name:'AbortError'})
 })
 

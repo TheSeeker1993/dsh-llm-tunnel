@@ -24,7 +24,7 @@ export function beforeSend(bridge,read,{LlmError,wait=ms=>ms,attempts,deadlineMs
   }
   // The retry boundary ends BEFORE stream(), even when the previous channel
   // disappeared. Only an idempotent catalog request or a ping is retried.
-  async function check(key,signal,probe=false,forAgent=false) {
+  async function check(key,signal,probe=false,forAgent=false,requiredEffort) {
     // Keep an established chat alive substantially longer than an unknown
     // route. The bounded set stores keys only; it never authorizes a request.
     const established=confirmed.has(key)
@@ -47,7 +47,10 @@ export function beforeSend(bridge,read,{LlmError,wait=ms=>ms,attempts,deadlineMs
             else if (!catalog.routes.has(key)) {
               entry.reason=catalog.routes.size?'route':'catalog'
               if (entry.reason==='route') misses++
-            } else if (forAgent && catalog.rows.find(row=>row.id===catalog.routes.get(key).accountId)?.agentCatalogPending) {
+            } else if ((forAgent || (requiredEffort && !catalog.routes.get(key).info.reasoning?.efforts.some(e=>e.id===requiredEffort))) &&
+                       catalog.rows.find(row=>row.id===catalog.routes.get(key).accountId)?.agentCatalogPending) {
+              // A temporary public-catalog failure hides gated efforts such as
+              // Ultra. Do not silently downgrade an already prepared request.
               entry.reason='catalog'
             } else {
               entry.reason='connection'

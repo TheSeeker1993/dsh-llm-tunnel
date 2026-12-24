@@ -162,11 +162,11 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       if (!--task.readers && pending===task) { pending=undefined;task.controller.abort() }
     }
   }
-  async function exact(route, key, signal, probe=false) {
+  async function exact(route, key, signal, probe=false,requiredEffort) {
     if (route !== provider) throw new Error('Wrong remote provider')
     const alias = /^(remote-[a-f0-9]{64})--agent-effort-([a-zA-Z0-9_-]{1,64})$/.exec(key)
     const id=alias ? alias[1] : key
-    const catalog=typeof id==='string' && /^remote-[a-f0-9]{64}$/.test(id) ? await preflight.check(id,signal,probe) : await read(signal)
+    const catalog=typeof id==='string' && /^remote-[a-f0-9]{64}$/.test(id) ? await preflight.check(id,signal,probe,false,requiredEffort??alias?.[2]) : await read(signal)
     const entry = catalog.routes.get(id)
     if (!entry) throw new Error('Remote account or model unavailable. Select it again.')
     if (alias) {
@@ -202,10 +202,28 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       }
       return (await exact(route, key, signal)).info
     }
+    async prepareCall(route,key,signal) {
+      signal?.throwIfAborted()
+      // DSH runs prepareCall outside its request-error recovery loop. On a
+      // confirmed retry reuse only the exact step's metadata, never its grant.
+      const model=checks.steps?.retryInfo(route,key,signal)??await this.resolveModel(route,key,signal)
+      return {model,stream:options=>this.stream(options)}
+    }
     async *stream(options) {
       options.signal?.throwIfAborted()
       if (isFamily(options.model)) throw Error('Model unavailable: для отправки нужен аккаунт родительского чата.')
-      const entry = await exact(options.provider, options.model, options.signal,true)
+      const step=checks.steps?.forRequest(options)
+      const entry = await exact(options.provider, options.model, options.signal,true,options.reasoningEffort)
+      if (step) {
+        const previous=step.info
+        if (previous && (previous.context?.contextWindow!==entry.info.context?.contextWindow ||
+          previous.inputModalities.join(',')!==entry.info.inputModalities.join(',') ||
+          (options.reasoningEffort && !entry.info.reasoning?.efforts.some(e=>e.id===options.reasoningEffort)))) {
+          yield {type:'finish',reason:{kind:'error',failure:{code:'REMOTE_ROUTE',message:'Возможности модели изменились. Проверьте окно и уровень рассуждений.'}}}
+          return
+        }
+        step.info=entry.info
+      }
       const projected=projectImages(options.messages)
       if (hasAttachments(projected)) {
         if (!bridge.status().features?.includes('parts')) throw new Error('Для вложений обновите шлюз до 1.2.0 (attachments).')
@@ -230,7 +248,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
         return { ...message, source }
       })
       const reasoningEffort=options.reasoningEffort ?? entry.childEffort
-      const stream=bridge.stream(entry.accountId, { ...options, chatPriority:isLead(options)?'lead':'background',
+      const stream=bridge.stream(entry.accountId, { ...options,stepToken:step?.token,chatPriority:isLead(options)?'lead':'background',
         ...(reasoningEffort && {reasoningEffort}), messages, provider: entry.upstream, model: entry.original })
       for await (const chunk of stream) {
         if (chunk.type==='finish' && chunk.reason?.failure?.code==='IMAGE_OFFLOAD_REQUIRED') {

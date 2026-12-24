@@ -16,7 +16,19 @@ window.__ModuleLoader__.load({
       ready: 'Шлюз готов', connected: 'Клиент подключён', disconnected: 'Нет связи с клиентом',
       restarting:'Перезапуск сетевого модуля', restartAt:'Запуск в',
       running: 'Активные запросы', capacity: 'Лимит одновременных запросов',
-      results:'Ответы моделей с запуска шлюза', ok:'успешно', failed:'ошибок и остановок', recent:'Последние ошибки и остановки (до 32, только в памяти)',
+      results:'С запуска шлюза', ok:'Успешные ответы', failed:'Неудачные попытки', recovered:'Из них восстановлены',
+      aborted:'Отмены', offloads:'Запросы на выгрузку старых изображений',
+      legacyDiagnostics:'Эта версия шлюза не различает ошибки, отмены и выгрузки в счётчиках.',
+      recentErrors:'Последние неудачные попытки (до 32, только в памяти)',
+      recentOffloads:'Последние запросы на выгрузку (до 32, только в памяти)',
+      offloadInfo:'Штатная выгрузка убирает старые изображения из контекста запроса. Она не удаляет файлы.',
+      offloadImages:'Изображений к выгрузке',
+      recoveredAt:'Позже тот же шаг успешно завершился', partial:'До сбоя поступили данные потока', retryAfter:'Рекомендованная пауза перед повтором',
+      TRANSPORT:'Сбой соединения рабочего ПК с провайдером модели; это не обязательно сбой Tailscale.',
+      TIMEOUT:'На рабочем ПК истекло время ожидания ответа провайдера модели.',
+      CATALOG_TIMEOUT:'Рабочий ПК не дождался ответа каталога ChatGPT при проверке доступности модели.',
+      CATALOG_NETWORK:'Рабочий ПК не смог подключиться к каталогу ChatGPT и проверить доступность модели.',
+      RATE_LIMIT:'Провайдер временно ограничил частоту запросов. Подождите перед повторной попыткой.',
       messages:'сообщений', images:'изображений', size:'МиБ', seconds:'с', provider:'провайдер', media:'проверка модели', attachments:'вложения', request:'запрос', delivery:'ответ',
       closed: 'Шлюз остановлен', disabled: 'Шлюз выключен', error: 'Ошибка шлюза',
       save: 'Сохранить', saved: 'Сохранено', saving: 'Сохранение…',
@@ -39,7 +51,19 @@ window.__ModuleLoader__.load({
       ready: 'Gateway ready', connected: 'Client connected', disconnected: 'Client disconnected',
       restarting:'Restarting network helper', restartAt:'Restart at',
       running: 'Active requests', capacity: 'Concurrent request limit',
-      results:'Model responses since gateway startup', ok:'successful', failed:'errors and stops', recent:'Recent errors and stops (up to 32, in memory only)',
+      results:'Since gateway startup', ok:'Successful responses', failed:'Failed attempts', recovered:'Of these, recovered',
+      aborted:'Cancellations', offloads:'Requests to offload older images',
+      legacyDiagnostics:'This gateway version does not count failures, cancellations, and offloads separately.',
+      recentErrors:'Recent failed attempts (up to 32, in memory only)',
+      recentOffloads:'Recent offload requests (up to 32, in memory only)',
+      offloadInfo:'Offloading removes older images from the request context. It does not delete files.',
+      offloadImages:'Images to offload',
+      recoveredAt:'The same step later succeeded', partial:'Stream data arrived before the failure', retryAfter:'Recommended wait before retrying',
+      TRANSPORT:'The connection between the work PC and the model provider failed; this is not necessarily a Tailscale issue.',
+      TIMEOUT:'The work PC timed out waiting for the model provider to respond.',
+      CATALOG_TIMEOUT:'The work PC timed out waiting for the ChatGPT catalog while checking model availability.',
+      CATALOG_NETWORK:'The work PC could not connect to the ChatGPT catalog to check model availability.',
+      RATE_LIMIT:'The provider temporarily limited the request rate. Wait before trying again.',
       messages:'messages', images:'images', size:'MiB', seconds:'s', provider:'provider', media:'model check', attachments:'attachments', request:'request', delivery:'delivery',
       closed: 'Gateway stopped', disabled: 'Gateway disabled', error: 'Gateway error',
       save: 'Save', saved: 'Saved', saving: 'Saving…',
@@ -57,6 +81,44 @@ window.__ModuleLoader__.load({
       font: 'inherit', color: 'inherit', borderRadius: 8, padding: '8px 12px', minWidth: 0,
     }
     const path = 'api/dsh-llm-gateway'
+
+    function DiagnosticEvents({ events, offload, t }) {
+      if (!events?.length) return null
+      return h('details', null,
+        h('summary', { style: { cursor: 'pointer' } }, t(offload ? 'recentOffloads' : 'recentErrors')),
+        offload && h('p', { style: secondary }, t('offloadInfo')),
+        h('ol', { style: { ...stack, paddingInlineStart: 20, maxHeight: 320, overflow: 'auto' } }, events.map(e => {
+          const label = offload ? `${t('offloadImages')}: ${e.offloadImages}` : `${e.code}${e.status ? ` · HTTP ${e.status}` : ''}`
+          const metadata = [e.ref, e.stage && t(e.stage),
+            Number.isSafeInteger(e.ms) && `${(e.ms / 1000).toFixed(1)} ${t('seconds')}`,
+            Number.isSafeInteger(e.messageCount) && `${e.messageCount} ${t('messages')}`,
+            Number.isSafeInteger(e.imageCount) && `${e.imageCount} ${t('images')}`,
+            Number.isSafeInteger(e.requestBytes) && `${(e.requestBytes / 1048576).toFixed(2)} ${t('size')}`,
+          ].filter(Boolean).join(' · ')
+          return h('li', { key: `${e.ref}:${e.time}` },
+            h('strong', null, `${new Date(e.time).toLocaleString()} · ${label}`),
+            !offload && Object.hasOwn(en, e.code) && h('div', null, t(e.code)),
+            h('div', { style: secondary }, metadata),
+            Number.isSafeInteger(e.recoveredAt) && h('div', null,
+              `${t('recoveredAt')}: ${new Date(e.recoveredAt).toLocaleString()}`),
+            !offload && e.partial === true && h('div', { style: secondary }, t('partial')),
+            !offload && e.retryAfterMs > 0 && h('div', { style: secondary },
+              `${t('retryAfter')}: ${Math.ceil(e.retryAfterMs / 1000)} ${t('seconds')}`))
+        })))
+    }
+
+    function Diagnostics({ stats, t }) {
+      const detailed = ['failed', 'recovered', 'aborted', 'offloads'].every(key => Number.isSafeInteger(stats[key]))
+      const counters = [`${t('ok')}: ${stats.completed}`]
+      if (detailed) counters.push(`${t('failed')}: ${stats.failed} (${t('recovered')}: ${stats.recovered})`,
+        `${t('aborted')}: ${stats.aborted}`, `${t('offloads')}: ${stats.offloads}`)
+      const errors = stats.errors?.filter(e => e.code !== 'ABORTED' && e.code !== 'IMAGE_OFFLOAD_REQUIRED')
+      return h('div', { style: stack },
+        h('div', null, `${t('results')}: ${counters.join(' · ')}`),
+        !detailed && h('div', { style: secondary }, t('legacyDiagnostics')),
+        h(DiagnosticEvents, { events: errors, t }),
+        h(DiagnosticEvents, { events: stats.offloadEvents, offload: true, t }))
+    }
 
     function Editor({ settings, available, save, busy, t, clear }) {
       const [enabled, setEnabled] = useState(settings.enabled)
@@ -154,12 +216,7 @@ window.__ModuleLoader__.load({
             state === 'login' && status.url && h('a', { href: status.url, target: '_blank', rel: 'noopener noreferrer',
               style: { color: 'var(--dsw-alias-brand-primary)' } }, t('signIn')),
             !offline && state!=='restarting' && status?.message && h('span', { style: secondary }, status.message)),
-            !offline && stats && h('div',{style:stack},
-              h('div',null,`${t('results')}: ${stats.completed} ${t('ok')} · ${stats.failed} ${t('failed')}`),
-              stats.errors.length>0 && h('details',null,h('summary',{style:{cursor:'pointer'}},t('recent')),
-                h('ol',{style:{...stack,paddingInlineStart:20,maxHeight:320,overflow:'auto'}},stats.errors.map(e=>h('li',{key:e.ref},
-                  h('strong',null,`${new Date(e.time).toLocaleString()} · ${e.code}${e.status?' · HTTP '+e.status:''}`),
-                  h('div',{style:secondary},`${e.ref} · ${t(e.stage)} · ${(e.ms/1000).toFixed(1)} ${t('seconds')} · ${e.messageCount} ${t('messages')} · ${e.imageCount} ${t('images')} · ${(e.requestBytes/1048576).toFixed(2)} ${t('size')}`)))))),
+            !offline && stats && h(Diagnostics, { stats, t }),
             data && h(Editor, { key: data.nonce, t, settings: data.settings, busy, save, clear: () => setNotice('') }),
             busy && h('progress', { 'aria-label': t('saving') }),
             notice && h('div', { role: 'status', style: notice === 'saved' ? secondary : errorStyle }, t(notice)))

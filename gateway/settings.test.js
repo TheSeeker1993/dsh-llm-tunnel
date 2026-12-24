@@ -71,6 +71,58 @@ test('registration-only start, sign-in link restriction and disposal', async () 
   assert.equal(f.closed(), true)
 })
 
+test('diagnostics project separate lifetime counters and bounded, content-free event feeds', async () => {
+  const f = fixture()
+  const time = 1700000000000
+  const metadata = { ref: 'a1b2c3d4', time, stage: 'provider', ms: 2500, messageCount: 6, imageCount: 5, requestBytes: 123456 }
+  const error = { ...metadata, code: 'RATE_LIMIT', status: 429, recoveredAt: time + 4000, partial: true, retryAfterMs: 2000 }
+  const offload = { ...metadata, ref: 'a1b2c3d5', code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 4, partial: false }
+  const rows = Array.from({ length: 32 }, (_, i) => ({ ...metadata, ref: i.toString(16).padStart(8, '0') }))
+  const counters = { completed: 275, failed: 257, recovered: 220, aborted: 13, offloads: 101 }
+  f.bridge.status = () => ({ state: 'ready', diagnostics: { ...counters, token: 'private-token',
+    errors: [
+      { ...metadata, code: 'ABORTED' },
+      { ...offload },
+      { ...error, message: 'private-provider-message', account: 'private-account', messages: ['private-chat'] },
+      ...rows.map(row => ({ ...row, code: 'TIMEOUT' })),
+    ],
+    offloadEvents: [
+      { ...offload, request: 'private-image', recoveredAt: time + 1000 },
+      ...rows.map(row => ({ ...row, offloadImages: 1 })),
+    ],
+  } })
+  installSettings(f.ctx, { ...defaults, enabled: true }, () => f.bridge)
+  const { status } = await (await f.get()).json()
+  const { errors, offloadEvents, ...actualCounters } = status.diagnostics
+  assert.deepEqual(actualCounters, counters)
+  assert.equal(errors.length, 32)
+  assert.equal(offloadEvents.length, 32)
+  assert.deepEqual(errors[0], error)
+  assert.deepEqual(offloadEvents[0], {...offload,recoveredAt:time+1000})
+  assert.equal(errors.at(-1).ref, rows[30].ref)
+  assert.equal(offloadEvents.at(-1).ref, rows[30].ref)
+  assert.doesNotMatch(JSON.stringify(status), /private-/)
+})
+
+test('legacy totals are not presented as failed attempts and event fields reject arbitrary text', async () => {
+  const f = fixture()
+  const time = 1700000000000
+  const event = { ref: 'aabbccdd', time }
+  f.bridge.status = () => ({ state: 'ready', diagnostics: { completed: 3, failed: 200,
+    errors: [
+      { ...event, ref: 'private-reference', code: 'TRANSPORT' },
+      { ...event, code: 'ABORTED' },
+      { ...event, code: 'IMAGE_OFFLOAD_REQUIRED' },
+      { ...event, code: 'private-code', stage: 'private-stage', ms: 'private-duration', status: 'private-status',
+        recoveredAt: Infinity, partial: 'private-partial', retryAfterMs: -1 },
+    ],
+  } })
+  installSettings(f.ctx, { ...defaults, enabled: true }, () => f.bridge)
+  const { status } = await (await f.get()).json()
+  assert.deepEqual(status.diagnostics, { completed: 3,
+    errors: [{ ...event, code: 'REMOTE_UNCLASSIFIED' }], offloadEvents: [] })
+})
+
 test('only explicit current-tab JSON saves may update known fields', async () => {
   const f = fixture()
   apply(f.ctx, {})

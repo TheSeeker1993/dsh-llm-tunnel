@@ -116,6 +116,7 @@ function category(raw,status,fallback) {
   if (status===401 || status===403) return 'AUTH'
   if (status===413) return 'REQUEST_TOO_LARGE'
   if (status===429) return 'RATE_LIMIT'
+  if (status===425) return 'SERVER'
   if (status===408 || status===504) return 'TIMEOUT'
   if (status>=500) return 'SERVER'
   // Multi-Account 0.5.17: UNKNOWN + exact code. 0.5.18: DISCOVERY_FAILED
@@ -143,8 +144,11 @@ function category(raw,status,fallback) {
   if (/\binvalid_image(?:_format|_url)?\b|unsupported image format/i.test(text)) return 'INVALID_IMAGE'
   if (/\b(?:content_policy_violation|content_filter|safety_identifier_blocked)\b/i.test(text)) return 'CONTENT_FILTER'
   if (status>=400 || code==='INVALID_REQUEST') return 'INVALID_REQUEST'
-  if (code==='ETIMEDOUT' || code==='UND_ERR_CONNECT_TIMEOUT') return 'TIMEOUT'
-  if (['ECONNRESET','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','UND_ERR_SOCKET'].includes(code)) return 'TRANSPORT'
+  // Node fetch wraps transport failures in TypeError.cause. Never forward
+  // the raw exception or infer retryability from free-form error messages.
+  const networkCode=(!code || code==='UNKNOWN' || code==='PI_AI_ERROR') ? raw?.cause?.code : code
+  if (['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT'].includes(networkCode)) return 'TIMEOUT'
+  if (['ECONNRESET','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','UND_ERR_SOCKET','EPIPE','ENETUNREACH','EHOSTUNREACH'].includes(networkCode)) return 'TRANSPORT'
   return code==='PI_AI_ERROR' ? code : fallback
 }
 export function safeFailure(raw,kind='error',fallback='REMOTE_UNCLASSIFIED') {
@@ -170,7 +174,9 @@ function finish(chunk, cache, account) {
   return {type:'finish',reason:{kind},replayState:chunk.replayState && cache.put(chunk.replayState,account)}
 }
 
-const transient = new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED','CATALOG_NETWORK','CATALOG_TIMEOUT'])
+// Discovery failed before inference: DSH waits on the affected step only.
+// Do not throttle unrelated standard routes that need no catalog check.
+const transient = new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED'])
 const normalFinish = new Set(['stop','tool-calls','max-tokens'])
 
 function readPolicy(loadPolicy) {
@@ -185,8 +191,33 @@ function readPolicy(loadPolicy) {
 export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = spawn) {
   if (!['gateway','remote'].includes(mode)) throw Error('Неизвестный режим')
   const status = {state:'starting',ip:'',url:'',message:''}
-  const diagnostics={completed:0,failed:0,errors:[]}
+  const diagnostics={completed:0,failed:0,recovered:0,aborted:0,offloads:0,errors:[],offloadEvents:[]}
+  // Correlate only an opaque client step nonce within the same connection,
+  // account and route. No session names, message content or upstream IDs.
+  const attempts=new Map()
+  function remember(key,event,offload) {
+    if (!key) return
+    const now=Date.now()
+    for (const [k,v] of attempts) if (now-v.time>3600000) attempts.delete(k)
+    const series=attempts.get(key)??{failed:0,events:[]}
+    if (!offload) series.failed++
+    series.time=now
+    series.events.push(event)
+    if (series.events.length>64) series.events.shift()
+    attempts.delete(key);attempts.set(key,series)
+    if (attempts.size>256) attempts.delete(attempts.keys().next().value)
+  }
+  function recovered(key) {
+    const series=attempts.get(key)
+    if (!series) return
+    attempts.delete(key)
+    const now=Date.now()
+    if (now-series.time>3600000) return
+    diagnostics.recovered+=series.failed
+    for (const event of series.events) event.recoveredAt=now
+  }
   const pending = new Map(), active = new Map(), cache = replayCache()
+  const cancellableStreams=new WeakSet()
   const waiting = [], running = new Set(), lanes=new Map()
   let heavyActive=0, policy=readPolicy(loadPolicy), policyEpoch=0, wakeTimer
   let limit = mode === 'gateway' ? LIMIT : LEGACY, budget = 0, buffered = 0
@@ -423,6 +454,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   }
   function disconnect() {
     channel = ''
+    attempts.clear()
     status.epoch=(status.epoch??0)+1
     status.features = []
     for (const item of outgoing.splice(0)) { item.detach(); item.reject(Error(OFFLINE)) }
@@ -452,7 +484,9 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   async function serve(msg,frameBytes) {
     const {id,op,account,options} = msg
     if (op === 'cancel') {
-      active.get(id)?.abort(); active.delete(id)
+      const current=active.get(id)
+      if (current && cancellableStreams.delete(current)) diagnostics.aborted++
+      current?.abort(); active.delete(id)
       if (msg.transfer) release(msg.transfer)
       return
     }
@@ -464,18 +498,33 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     const ctrl = new AbortController()
     const {signal} = ctrl
     active.set(id,ctrl)
+    if (op==='stream') cancellableStreams.add(ctrl)
     const started=Date.now()
-    let messageCount=0,imageCount=0,stage='request',requestBytes=0
+    let messageCount=0,imageCount=0,stage='request',requestBytes=0,partial=false,seriesKey
     function failureFrame(failure,kind='error') {
+      cancellableStreams.delete(ctrl)
       // Older clients repack even DSH-marked images. Never ask them to
       // permanently offload occurrences they would keep retransmitting.
       if (failure.code==='IMAGE_OFFLOAD_REQUIRED' && msg.imageOffload!==true) {
         failure={code:'IMAGE_LIMIT',message:'Превышен лимит изображений. Для штатной выгрузки старых кадров обновите клиент до 1.6.0.'}
       }
       const ref=randomUUID().slice(0,8), time=Date.now()
-      diagnostics.failed++
-      diagnostics.errors.unshift({ref,time,stage,ms:time-started,messageCount,imageCount,requestBytes,code:failure.code,status:failure.status})
-      if (diagnostics.errors.length>32) diagnostics.errors.pop()
+      const event={ref,time,stage,ms:time-started,messageCount,imageCount,requestBytes,code:failure.code,status:failure.status,partial}
+      if (failure.providerRetryAfterMs) event.retryAfterMs=failure.providerRetryAfterMs
+      if (kind==='aborted' || failure.code==='ABORTED') {
+        diagnostics.aborted++
+        attempts.delete(seriesKey)
+      } else {
+        const offload=failure.code==='IMAGE_OFFLOAD_REQUIRED'
+        if (offload) {
+          diagnostics.offloads++
+          event.offloadImages=failure.offloadImages
+        } else diagnostics.failed++
+        const events=offload?diagnostics.offloadEvents:diagnostics.errors
+        events.unshift(event)
+        if (events.length>32) events.pop()
+        remember(seriesKey,event,offload)
+      }
       const message=`${failure.message} [${failure.code} · ${ref}]`
       return {id,op:'chunk',chunk:{type:'finish',reason:{kind,failure:{...failure,message}}}}
     }
@@ -488,7 +537,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     try {
       if (op === 'catalog') {
         const result = await providers.catalog()
-        if (!signal.aborted) await send({id,op:'catalog',result,features:['parts','reset','ping'],limit:LIMIT},signal)
+        if (!signal.aborted) await send({id,op:'catalog',result,features:['parts','reset','ping','steps'],limit:LIMIT},signal)
         return
       }
       if (op === 'part') { await send({id,op,result:appendPart(msg)},signal); return }
@@ -508,6 +557,9 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         payload=JSON.parse(Buffer.concat(u.parts,u.total).toString('utf8'))
       } else requestBytes=frameBytes
       const args = request(payload.options, key=>cache.get(key,account))
+      if (typeof msg.stepToken==='string' && /^[a-f0-9]{32}$/.test(msg.stepToken) && typeof account==='string' && account.length<=512 && args.model.length<=512) {
+        seriesKey=JSON.stringify([account,args.model,typeof args.reasoningEffort==='string'?args.reasoningEffort.slice(0,64):null,msg.stepToken])
+      }
       messageCount=args.messages.length
       imageCount=payload.attachments?.filter(a=>a?.type==='image').length ?? 0
       if (Boolean(msg.persistent)!==(args.reasoningEffort==='persistent')) throw Error('failed')
@@ -524,6 +576,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
           if (!types.has(chunk.type)) throw Error('failed')
           if (chunk.type === 'finish') return finish(chunk,cache,account)
           await send({id,op:'chunk',chunk},signal)
+          if (chunk.type!=='usage') partial=true
         }
         throw Object.assign(Error('Missing finish'),{code:'STREAM_CLOSED'})
       }
@@ -534,11 +587,15 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         end=await providers.withImages(signal,dispatch)
       } else end=await dispatch({})
       if (!signal.aborted) {
+        cancellableStreams.delete(ctrl)
         const failed=end.reason.kind==='error' || end.reason.kind==='aborted'
         const frame=failed ? failureFrame(end.reason.failure,end.reason.kind) : {id,op:'chunk',chunk:end}
         stage='delivery'
         await send(frame,signal)
-        if (!failed) diagnostics.completed++
+        if (!failed) {
+          diagnostics.completed++
+          if (!signal.aborted) recovered(seriesKey)
+        }
       }
     } catch (e) {
       if (op==='stream' && !signal.aborted && stage!=='request' && stage!=='delivery' && e?.message!==ERRORS.size) {
@@ -713,7 +770,8 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         if (Date.now()-queuedAt>15000 && status.features?.includes('ping')) await ping(job.signal)
         const persistent=options.reasoningEffort==='persistent'
         const session=persistent && options.sessionId ? createHash('sha256').update(options.sessionId).digest('hex') : undefined
-        yield* call('stream',{account,persistent,session,imageOffload:true,...await prepare(options,job.signal)},job.signal,job)
+        const stepToken=status.features?.includes('steps') && typeof options.stepToken==='string' && /^[a-f0-9]{32}$/.test(options.stepToken) ? options.stepToken : undefined
+        yield* call('stream',{account,persistent,session,stepToken,imageOffload:true,...await prepare(options,job.signal)},job.signal,job)
       } finally { job.release() }
     },
   }

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { installDefaults } from './defaults.js'
 import { installAgentPreferences, defaultLoad } from './agents.js'
-import { installRetries } from './retries.js'
+import { installRetries, trackSteps } from './retries.js'
 import { supervise } from './supervisor.mjs'
 import { isPreflightError } from './preflight.js'
 import { AttachmentError } from './attachments.mjs'
@@ -140,9 +140,10 @@ export async function mount(ctx, config = {}, start) {
   let agents
   const loadPolicy=()=>agents?.load.get()??defaultLoad
   const bridge = enabled ? await start({ mode: 'remote', peer, loadPolicy }) : undefined
+  const steps=enabled && peer && ctx.storageDomain ? trackSteps(ctx) : undefined
   const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
     () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options),
-    {LlmError,allowed:()=>ctx.get('subagentModelSelection')?.allowedRoutes()})
+    {LlmError,steps,allowed:()=>ctx.get('subagentModelSelection')?.allowedRoutes()})
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
   agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined

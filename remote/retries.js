@@ -1,9 +1,38 @@
+import { randomBytes } from 'node:crypto'
+
 // The DSH retry executor owns the timer, durable counter, cancellation and
 // resampling of the failed model step. Never replay a stream or a tool here.
 const provider = 'llm-remote'
 const legacy = 'REMOTE_PROVIDER'
 const transient = ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'STREAM_CLOSED', 'TIMEOUT', 'TRANSPORT','CATALOG_NETWORK','CATALOG_TIMEOUT']
 const nativeDefaults = ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT']
+
+// DSH invokes agent/request again for every retry of the SAME step. Keep
+// metadata only for that step, never a request body, tools or a credential.
+// The random nonce is scoped to the turn signal and rotated on each step.
+export function trackSteps(ctx) {
+  const active=new WeakMap()
+  ctx.on('agent/request',async ({agent,turn,step,signal},next)=>{
+    const config=await next()
+    if (!signal || signal.aborted || !agent?.id || !Number.isInteger(turn) || !Number.isInteger(step)) return config
+    const old=active.get(signal)
+    if (config?.provider!==provider) active.delete(signal)
+    else if (old && old.sessionId===agent.id && old.turn===turn && old.step===step && old.model===config.model && old.effort===config.reasoningEffort) {
+      old.retry=true
+    } else active.set(signal,{turn,step,sessionId:agent.id,model:config.model,effort:config.reasoningEffort,token:randomBytes(16).toString('hex')})
+    return config
+  })
+  return {
+    retryInfo(route,key,signal) {
+      const current=active.get(signal)
+      if (route===provider && current?.retry && key===current.model) return current.info
+    },
+    forRequest(options) {
+      const current=active.get(options.signal)
+      if (current && !options.purpose && current.sessionId===options.sessionId && current.model===options.model && options.provider===provider) return current
+    },
+  }
+}
 const legacyDefaults = [...nativeDefaults, legacy, 'STREAM_CLOSED']
 const transport = new Map([
   ['Нет связи с удалённым шлюзом. Запрос не повторён.', 'TRANSPORT'],
@@ -46,8 +75,8 @@ function policyFor(count) {
 }
 
 export function installRetries(ctx, readPolicy = () => ({})) {
-  // Changing the policy changes DSH's durable counter key. Keep it stable
-  // throughout one step, even if the user edits preferences during backoff.
+  // Positive limit changes apply next step. Zero is the live stop switch;
+  // keep the existing durable counter if retries are subsequently enabled.
   const steps = new WeakMap()
   return ctx.on('agent/request-error', async (event, next) => {
     const {agent, turn, step, failure, retryPolicy:original, signal} = event

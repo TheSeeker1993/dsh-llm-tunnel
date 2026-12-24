@@ -1,6 +1,6 @@
 {
   "name": "dsh-llm-gateway",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Share selected DSH model providers with a paired Tailscale client.",
   "private": true,
   "type": "module",
