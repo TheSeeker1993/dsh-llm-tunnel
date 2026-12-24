@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
         loadTitle:'Нагрузка и повторы', loadMax:'Запросов на аккаунт', loadHeavy:'Из них крупных', loadRetries:'Повторов при сбое',
         loadHint:'Ограничиваются одновременные запросы, а не число агентов. При лимите выше 1 одно место зарезервировано для основного чата. На весь туннель — до 4 крупных запросов.',
         loadAdaptive:'Автоматически снижать нагрузку', loadAdaptiveHint:'После временных сбоев лимит аккаунта снижается, после успешных ответов постепенно восстанавливается.',
-        loadRetryHint:'Повторы временных сбоев на один шаг могут расходовать квоту. 0 отключает их, но не паузы аккаунта. Если провайдер запросит паузу дольше 30 с, продолжите вручную. Отключите отдельное дополнение «Повторы удалённых запросов».',
+        loadRetryHint:'Повторы шага могут расходовать квоту. При 0 повторах остаются паузы аккаунта и проверка связи и модели до отправки, без генерации. После паузы провайдера дольше 30 с продолжите вручную. Отключите отдельное дополнение «Повторы удалённых запросов».',
         loadDraft:'Изменения не сохранены', loadSaving:'Сохраняем лимиты…',
         loadDefaults:'Рекомендуемые значения', loadSave:'Сохранить лимиты', loadFailed:'Сохранение лимитов не подтверждено. Проверьте значения и обновите страницу.',
         loadConflict:'Лимиты изменены в другой вкладке. Загрузите текущие значения перед редактированием.', loadCurrent:'Текущие лимиты по аккаунтам', loadPause:'Пауза до',
@@ -103,6 +103,9 @@ window.__ModuleLoader__.load({
         restricted: 'Перед сменой локального аккаунта верните стандартное окно контекста и обычный уровень рассуждений.',
         save: 'Сохранить', saved: 'Сохранено', ip: 'Ваш IP', loginLink: 'Войти в Tailscale', status: 'Состояние',
         starting: 'Запуск', login: 'Требуется вход', ready: 'Узел готов', connected: 'Шлюз подключён', disabled: 'Выключено',
+        restarting:'Перезапуск сетевого модуля', restartAt:'Запуск в', checking:'Проверяем доступ',
+        checkConnection:'Восстанавливаем связь со шлюзом', checkCatalog:'Обновляем каталог моделей', checkRoute:'Проверяем доступ к выбранной модели на том же аккаунте',
+        checkProgress:'Проверка', waitingToSend:'Запросов ещё не отправлено', checkAt:'Следующая проверка в',
         disconnected: 'Нет связи со шлюзом', error: 'Ошибка', closed: 'Остановлено', refresh: 'Обновить',
         reload: 'Не удалось прочитать настройки. Обновите страницу.', invalid: 'Нужен IPv4 Tailscale (100.64.0.0–100.127.255.255) или пустое поле.',
         saveFailed: 'Не удалось сохранить настройки. Проверьте доступ к профилю.', pick: 'Удалённая модель',
@@ -122,7 +125,7 @@ window.__ModuleLoader__.load({
         loadTitle:'Load and retries', loadMax:'Requests per account', loadHeavy:'Of which large', loadRetries:'Retries per failure',
         loadHint:'Limits apply to concurrent requests, not agent count. Above 1, one slot is reserved for the main chat. Up to 4 large requests per tunnel.',
         loadAdaptive:'Reduce load automatically', loadAdaptiveHint:'Temporary failures lower the account limit. Successful responses gradually restore it.',
-        loadRetryHint:'Per-step retries for temporary failures may use quota. Set 0 to disable retries, not account pauses. Resume manually if Retry-After exceeds 30 s. Disable the separate Remote request retries extension.',
+        loadRetryHint:'Per-step retries for temporary failures may use quota. Set 0 to disable retries, not account pauses. Before sending, the client checks connectivity and model access separately, without generating a response, even at 0 retries. Resume manually if Retry-After exceeds 30 s. Disable the separate Remote request retries extension.',
         loadDraft:'Unsaved changes', loadSaving:'Saving limits…',
         loadDefaults:'Recommended values', loadSave:'Save limits', loadFailed:'Could not confirm the changes. Check the limits and reload the page.',
         loadConflict:'Limits changed in another tab. Reload the current values before editing.', loadCurrent:'Current limits by account', loadPause:'Paused until',
@@ -160,6 +163,9 @@ window.__ModuleLoader__.load({
         restricted: 'Restore the default context window and normal reasoning before switching local accounts.',
         save: 'Save', saved: 'Saved', ip: 'Your IP', loginLink: 'Sign in to Tailscale', status: 'Status',
         starting: 'Starting', login: 'Sign-in required', ready: 'Node ready', connected: 'Gateway connected', disabled: 'Disabled',
+        restarting:'Restarting network helper', restartAt:'Restart at', checking:'Checking access',
+        checkConnection:'Reconnecting to the gateway', checkCatalog:'Refreshing the model catalog', checkRoute:'Checking access to the selected model on the same account',
+        checkProgress:'Check', waitingToSend:'Requests not yet sent', checkAt:'Next check at',
         disconnected: 'Gateway disconnected', error: 'Error', closed: 'Stopped', refresh: 'Refresh',
         reload: 'Cannot read settings. Reload the page.', invalid: 'Enter a Tailscale IPv4 (100.64.0.0–100.127.255.255) or leave blank.',
         saveFailed: 'Could not save settings. Check profile access.', pick: 'Remote model',
@@ -179,7 +185,7 @@ window.__ModuleLoader__.load({
         loadTitle:'负载与重试', loadMax:'每个账号的并发数', loadHeavy:'其中大型请求', loadRetries:'失败重试次数',
         loadHint:'此处限制的是并发请求数，而非智能体数量。上限大于 1 时为主会话预留一个位置。整个隧道最多同时处理 4 个大型请求。',
         loadAdaptive:'自动降低负载', loadAdaptiveHint:'出现临时故障时降低账号并发上限，收到成功响应后逐步恢复。',
-        loadRetryHint:'每步仅在临时故障时重试，可能消耗额度。设为 0 可停用重试，但账号仍可能暂停。提供商要求等待超过 30 秒时需手动继续。请停用单独安装的「远程请求重试」插件。',
+        loadRetryHint:'每步仅在临时故障时重试，可能消耗额度。设为 0 可停用重试，但账号仍可能暂停。发送前的连接和模型可用性检查不生成回复，即使重试次数为 0 也会执行。提供商要求等待超过 30 秒时需手动继续。请停用单独安装的「远程请求重试」插件。',
         loadDraft:'更改尚未保存', loadSaving:'正在保存限制…',
         loadDefaults:'推荐值', loadSave:'保存限制', loadFailed:'无法确认保存结果，请检查设置并刷新页面。',
         loadConflict:'其他页面已修改限制。请重新加载当前值后再编辑。', loadCurrent:'各账号当前并发上限', loadPause:'暂停至',
@@ -217,6 +223,9 @@ window.__ModuleLoader__.load({
         restricted: '切换本地账号前请恢复默认上下文窗口和普通推理强度。',
         save: '保存', saved: '已保存', ip: '本机 IP', loginLink: '登录 Tailscale', status: '状态',
         starting: '启动中', login: '请登录', ready: '节点就绪', connected: '网关已连接', disabled: '未启用',
+        restarting:'正在重启网络模块', restartAt:'重启时间', checking:'检查中',
+        checkConnection:'正在重新连接网关', checkCatalog:'正在刷新模型目录', checkRoute:'正在检查同一账号上的所选模型是否可用',
+        checkProgress:'检查次数', waitingToSend:'尚未发送的请求数', checkAt:'下次检查时间',
         disconnected: '网关已断开', error: '错误', closed: '已停止', refresh: '刷新',
         reload: '读取设置失败，请刷新页面。', invalid: '请输入 Tailscale IPv4（100.64.0.0–100.127.255.255）或留空。',
         saveFailed: '保存失败，请检查配置权限。', pick: '远程模型', hint: '请选择账号和模型。',
@@ -247,49 +256,85 @@ window.__ModuleLoader__.load({
 
     // Closed pickers request only status, retaining the last quota snapshot for
     // the same connection. Never keep a catalog after switching gateways.
-    function useSnapshot(open, settings, watch = false, sessionId) {
+    function useSnapshot(open, settings, watch = false, sessionId, selectedKey) {
       const [data, setData] = useState(null), [revision, refresh] = React.useReducer(n => n + 1, 0)
       const [loading, setLoading] = useState(true)
       const catalogSeen = useRef(null)
       useEffect(() => {
         const controller = new AbortController()
-        let timer, nextCatalog=0, hasTicket=false
+        let timer, nextCatalog=0, catalogJob, recovering=false
         const scoped=query=>sessionId ? `${query}${query?'&':'?'}sessionId=${encodeURIComponent(sessionId)}` : query
+        // Never block the status poll on a slow catalog. Only merge catalog
+        // fields into the same live activation; a late response cannot restore
+        // old accounts or overwrite newer preflight and ticket information.
+        async function fetchCatalog(nonce,force) {
+          const job=catalogJob=new AbortController()
+          try {
+            const result=await request(scoped(force?'?accounts&refresh':'?accounts'),AbortSignal.any([job.signal,AbortSignal.timeout(60000)]))
+            if (job.signal.aborted || result.nonce!==nonce || result.state!=='connected') return
+            const accounts=Array.isArray(result.accounts) ? result.accounts : undefined
+            catalogSeen.current=!result.catalogError && accounts?.length && (!selectedKey || accounts.some(a=>findModel(a,selectedKey))) ? nonce : null
+            nextCatalog=Date.now()+20000
+            setData(old=>old?.nonce===nonce && old.state==='connected' ? {...old,accounts,
+              catalogError:result.catalogError || !accounts,updatedAt:accounts ? Date.now() : null} : old)
+          } catch {
+            if (!job.signal.aborted) {
+              catalogSeen.current=null
+              nextCatalog=Date.now()+20000
+              setData(old=>old?.nonce===nonce && old.state==='connected' ? {...old,accounts:undefined,catalogError:true,updatedAt:null} : old)
+            }
+          } finally {
+            if (job===catalogJob) {catalogJob=undefined;setLoading(false)}
+          }
+        }
+        function invalidateCatalog() {
+          catalogJob?.abort(); catalogJob=undefined; catalogSeen.current=null; nextCatalog=0
+        }
+        let activation
         async function poll(first) {
           if (first) setLoading(true)
+          let frequent=settings || open
           try {
-            // Poll counters independently of the more expensive account catalog.
-            const withCatalog=open && Date.now()>=nextCatalog
-            const query = withCatalog ? '?accounts' + (first ? '&refresh' : '') : ''
-            let result = await request(scoped(query), controller.signal)
-            if (!settings && !withCatalog && watch && result.state === 'connected' && catalogSeen.current !== result.nonce) {
-              result = await request(scoped('?accounts'), controller.signal)
-            }
-            hasTicket=!!result.ticket
-            if (!controller.signal.aborted && (result.accounts || result.catalogError || result.state !== 'connected')) {
-              const connected=result.state==='connected'
-              catalogSeen.current=connected ? result.nonce : null
-              nextCatalog=connected ? Date.now()+20000 : 0
-            }
-            if (!controller.signal.aborted) setData(old => !result.accounts && !result.catalogError && !settings && result.state === 'connected' && old?.nonce === result.nonce
-              ? { ...result, accounts: old.accounts, catalogError: old.catalogError, updatedAt:old.updatedAt } : { ...result, updatedAt:result.accounts ? Date.now() : null })
+            const result=await request(scoped(''),AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]))
+            if (controller.signal.aborted) return
+            const connected=result.state==='connected', pending=!!result.recovery || result.state==='restarting'
+            frequent ||= !!result.ticket || pending
+            if (!connected || (activation && activation!==result.nonce) || (recovering && !pending)) invalidateCatalog()
+            activation=result.nonce; recovering=pending
+            setData(old=>!settings && connected && old?.nonce===result.nonce
+              ? {...result,accounts:old.accounts,catalogError:old.catalogError,updatedAt:old.updatedAt} : {...result,updatedAt:null})
+            if (!settings && watch && connected && !catalogJob && Date.now()>=nextCatalog &&
+                (open || catalogSeen.current!==result.nonce)) void fetchCatalog(result.nonce,open && first)
           } catch {
-            if (!controller.signal.aborted) { catalogSeen.current = null; setData(null) }
+            if (!controller.signal.aborted) { invalidateCatalog(); setData(null) }
           } finally {
             if (!controller.signal.aborted) {
-              setLoading(false)
-              if (settings || open || watch) timer = setTimeout(poll, settings || open || hasTicket ? 3000 : 10000)
+              if (!catalogJob) setLoading(false)
+              if (settings || open || watch) timer = setTimeout(poll, frequent ? 3000 : 10000)
             }
           }
         }
         void poll(true)
-        return () => { controller.abort(); clearTimeout(timer) }
-      }, [open, settings, watch, revision, sessionId])
+        return () => { controller.abort(); catalogJob?.abort(); catalogJob=undefined; clearTimeout(timer) }
+      }, [open, settings, watch, revision, sessionId, selectedKey])
       function savedPatch(patch) {
         setData(old => old && old.nonce === data?.nonce ? {...old,...patch} : old)
         refresh()
       }
       return { data, loading, refresh, savedPatch, savedDefault:defaultModel=>savedPatch({defaultModel}), savedAgents:agentPolicy=>savedPatch({agentPolicy}) }
+    }
+
+    function Recovery({data,t}) {
+      const {state,restarts,restartAt,recovery}=data??{}
+      if (state!=='restarting' && !recovery) return null
+      const when=(key,value)=>Number.isSafeInteger(value) && value>Date.now() && value<=8.64e15
+        ? ` · ${t(key)} ${new Date(value).toLocaleTimeString()}` : ''
+      const reason=recovery?.reason==='connection' ? 'checkConnection' : recovery?.reason==='catalog' ? 'checkCatalog' : 'checkRoute'
+      return h('div',{role:'status',style:{...stack,gap:3,fontSize:12,fontVariantNumeric:'tabular-nums'}},
+        state==='restarting' && h('strong',null,t('restarting'),Number.isSafeInteger(restarts) && restarts>=0 && ` #${restarts+1}`,when('restartAt',restartAt)),
+        recovery && h('div',null,h('strong',null,t(reason)),
+          Number.isSafeInteger(recovery.attempt) && Number.isSafeInteger(recovery.max) && ` · ${t('checkProgress')} ${recovery.attempt}/${recovery.max}`,
+          Number.isSafeInteger(recovery.waiting) && ` · ${t('waitingToSend')}: ${recovery.waiting}`,when('checkAt',recovery.nextAt)))
     }
 
     function Activity({ data, t }) {
@@ -530,7 +575,8 @@ window.__ModuleLoader__.load({
         h('h2', { style: { fontSize: 18, margin: 0 } }, t('title')),
         (saving || loading) && progress(), !data && !loading && alert(t('reload')),
         data && h('div', { style: stack },
-          h('div', { role: 'status' }, t('status'), ': ', h('b', null, t(data.state)), data.message && ` · ${data.message}`),
+          data.state!=='restarting' && h('div', { role: 'status' }, t('status'), ': ', h('b', null, t(data.state)), data.message && ` · ${data.message}`),
+          h(Recovery,{data,t}),
           h(Activity,{data,t}),
           data.ip && h('div', null, t('ip'), ': ', h('code', { style: { userSelect: 'all' } }, data.ip)),
           data.url && h('a', { href: data.url, target: '_blank', rel: 'noopener noreferrer', style: { color: accent } }, t('loginLink'))),
@@ -978,7 +1024,8 @@ window.__ModuleLoader__.load({
       const remote = current?.provider === REMOTE
       const localGroup = groups.find(g => g.id === CHAT)
       const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision)
-      const { data, loading, refresh, savedDefault, savedPatch } = useSnapshot(open && tab === 'remote', false, remote || open, sessionId)
+      const selectedKey=remote ? current.model?.split('--agent-effort-')[0] : undefined
+      const { data, loading, refresh, savedDefault, savedPatch } = useSnapshot(open && tab === 'remote', false, remote || open, sessionId, selectedKey)
       const [draft, setDraft] = useState(null), [menuRevision, redraw] = React.useReducer(n=>n+1,0)
       const previous = useRef(new Map()), resetBusy = useRef(false), resetFlow = useRef(false)
       const online = data?.state === 'connected'
@@ -986,7 +1033,7 @@ window.__ModuleLoader__.load({
       const slots = (local?.accounts ?? []).map(a => ({ ...a, ...local.quotas?.get(a.id), provider: CHAT, models: localGroup?.models ?? [] }))
       const others = groups.filter(g => g.id !== REMOTE && g.id !== CHAT && g.models.length)
       const showLocal = !!localGroup && (slots.length > 0 || current?.provider === CHAT || local?.failed)
-      const selectedRemote = remote ? remotes.find(row => findModel(row, current.model)) : undefined
+      const selectedRemote = remote ? remotes.find(row => findModel(row, selectedKey)) : undefined
       const chatAccount = remote && remotes.find(a=>a.provider===CHAT && findModel(a,current.model?.split('--agent-effort-')[0]))
       const localSelection = slots.find(a => a.id === local?.sessionAccountId)
       const selected = remote ? selectedRemote : current?.provider === CHAT ? localSelection : undefined
@@ -998,7 +1045,9 @@ window.__ModuleLoader__.load({
       const modelTitle = activeModel ? display(activeModel) : t('model')
       const shortTitle = [modelTitle, current?.reasoningEffort].filter(Boolean).join(' · ')
       const assignment = data?.autoAgents && sessionId && data.ticket?.sessionId===sessionId && ticketDescription(data.ticket,remotes,t)
-      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, unavailable && t('unavailable'), assignment].filter(Boolean).join(' · ')
+      const recovering=!!data?.recovery || data?.state==='restarting'
+      const availability=remote && recovering ? t('checking') : t('unavailable')
+      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, unavailable && availability, assignment].filter(Boolean).join(' · ')
       const rows = tab === 'remote' ? remotes : tab === 'chat' ? slots : others
       const activeId = tab === 'other' ? current?.provider : tab === 'chat' ? localSelection?.id : selectedRemote?.id
       const row = rows.find(a => a.id === (preview ?? activeId)) ?? (preview ? undefined : rows[0])
@@ -1139,11 +1188,11 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h('style', null, pickerCss),
         h('button', { ref: trigger, type: 'button', className: 'lrt-picker-trigger', title, 'aria-label': title, onClick: toggle,
-          disabled: !!locked, 'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-offline': !!unavailable },
+          disabled: !!locked, 'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-offline': !!unavailable && !(remote && recovering) },
           assignment && h('strong',{'aria-hidden':true,style:{flex:'none',border:`1px solid ${accent}`,color:accent,borderRadius:6,padding:'0 4px'}},'1×'),
           h('span', { className: 'lrt-trigger-model' }, remote && '☁ ', shortTitle),
           selected && h('span', { className: 'lrt-trigger-account' }, '· ' + compact(selected.label)),
-          (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? t('unavailable') : quotaText(quota, now, t)), ' ▾'),
+          (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? availability : quotaText(quota, now, t)), ' ▾'),
         open && h(Portal, null, h('dialog', { ref: dialog, popover: 'manual', tabIndex: -1, className: 'lrt-picker-dialog lrt-picker-widget',
           'aria-modal': false, 'aria-label': t('model'), onCancel: e => resetBusy.current ? e.preventDefault() : setOpen(false) },
           h('div', { className: 'lrt-picker-shell' },
@@ -1160,10 +1209,11 @@ window.__ModuleLoader__.load({
             busy && h('p',{className:'lrt-picker-info lrt-picker-busy',role:'status'},t('busy')), error && info(t(error), 'alert'),
             (saving || (remoteTab && loading) || state.status === 'loading') && progress(),
             h('div', { className: 'lrt-picker-list' },
-              remoteTab && !online && h('div', { className: 'lrt-provider-status', role: 'status' }, data ? t(data.state) : loading ? t('starting') : t('reload'), ` · ${t('setup')}`),
+              remoteTab && h(Recovery,{data,t}),
+              remoteTab && !online && (!recovering || data?.state==='login') && h('div', { className: 'lrt-provider-status', role: 'status' }, data ? t(data.state) : loading ? t('starting') : t('reload'), ` · ${t('setup')}`),
               remoteTab && h(Activity,{data,t}),
-              remoteTab && data?.catalogError && info(t('catalogError'), 'alert'),
-              remoteTab && online && !loading && !data.catalogError && !remotes.length && info(t('empty')),
+              remoteTab && !recovering && data?.catalogError && info(t('catalogError'), 'alert'),
+              remoteTab && !recovering && online && !loading && !data.catalogError && !remotes.length && info(t('empty')),
               tab === 'chat' && local?.failed && info(t('failed'), 'alert'),
               tab === 'other' && rows.length > 0 && h('select', { className: 'lrt-input lrt-compact-provider', value: row?.id ?? '', disabled: saving,
                 'aria-label': t('provider'), onChange: e => { setPreview(e.target.value); setQuery(''); setError('') } },

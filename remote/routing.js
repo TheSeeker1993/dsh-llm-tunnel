@@ -93,12 +93,14 @@ export function chatRouting(ctx,table,remote) {
     const call=scope?.live && !scope.used && scope.parent?.id===h.parentSession ? scope : null
     if (call) {
       call.used=true
-      if (parent!==call.parent || !same(parent.model.current(),call.route) || call.revision!==revision || call.epoch!==remote.epoch()) deny()
+      if (parent!==call.parent || !same(parent.model.current(),call.route) || call.revision!==revision || (call.grant && call.epoch!==remote.epoch())) deny()
     }
     const route=parent?.model.current()
     if (!enabled() || route?.provider!==provider) return
-    const initial=agent.model.current(), key=base(route.model), epoch=remote.epoch(), stamp=revision
-    const {rows,routes}=await remote.read(signal)
+    const initial=agent.model.current(), key=base(route.model), stamp=revision
+    const {rows,routes}=await remote.ensure(key,signal)
+    const epoch=remote.epoch()
+    if (call?.grant && call.epoch!==epoch) deny()
     const entry=routes.get(key)
     if (!entry) deny()
     if (entry.upstream!=='chatgpt-session') return

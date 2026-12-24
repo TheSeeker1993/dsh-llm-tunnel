@@ -19,7 +19,7 @@ function fixture(retries) {
 
 test('defaults use DSH exponential jitter for transient failures only', async()=>{
   const {inspect}=fixture()
-  for (const code of ['TIMEOUT','RATE_LIMIT','SERVER','EMPTY_RESPONSE','TRANSPORT','STREAM_CLOSED']) {
+  for (const code of ['TIMEOUT','RATE_LIMIT','SERVER','EMPTY_RESPONSE','TRANSPORT','STREAM_CLOSED','CATALOG_NETWORK','CATALOG_TIMEOUT']) {
     const payload=event(code), original=payload.failure
     const {policy,failure}=await inspect(payload)
     assert.equal(policy.maxRetries,10);assert.ok(policy.retryableCodes.includes(failure.code))

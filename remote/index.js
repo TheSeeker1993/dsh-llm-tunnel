@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { installDefaults } from './defaults.js'
 import { installAgentPreferences, defaultLoad } from './agents.js'
 import { installRetries } from './retries.js'
+import { supervise } from './supervisor.mjs'
+import { isPreflightError } from './preflight.js'
 import { AttachmentError } from './attachments.mjs'
 import { createRemote, hasAttachments, provider, validPeer } from './adapter.js'
 
@@ -24,6 +26,7 @@ export async function* routeAttachments(options, next, adapter) {
 }
 
 function attachmentFailure(error) {
+  if (isPreflightError(error)) return {code:error.code,message:error.message}
   if (error instanceof AttachmentError) return {code:'REMOTE_ATTACHMENT',message:error.message}
   const message=error?.message
   if (['Нет связи с удалённым шлюзом. Запрос не повторён.','Remote LLM is not connected. Check Settings → LLM · Client.',
@@ -104,8 +107,9 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         try { accounts = (await remote.read(request.signal, query.has('refresh'))).rows }
         catch { catalogError = true }
       }
-      const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued, lanes } = bridge?.status(remote.accountLabel) ?? { state: 'disabled' }
+      const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued, lanes, restarts, restartAt } = bridge?.status(remote.accountLabel) ?? { state: 'disabled' }
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
+        restarts,restartAt,recovery:remote.recovery?.()??null,
         loadPolicy:agents?.load?.get()??defaultLoad, lanes:lanes??[],
         message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null, autoAgents:agents?.routing?.enabled()??false,
         ticket:agents?.routing?.ticket(query.get('sessionId'))??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
@@ -114,7 +118,10 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
 }
 
 export function apply(ctx, config) {
-  return mount(ctx, config, async options => (await import('./bridge.js')).createBridge(ctx, options))
+  return mount(ctx, config, async options => {
+    const {createBridge}=await import('./bridge.js')
+    return supervise(()=>createBridge(ctx,options))
+  })
 }
 
 // Only an ordinary conversation belonging to a live top-level session may
@@ -129,12 +136,12 @@ export async function mount(ctx, config = {}, start) {
   const { enabled = false, peer = '' } = config
   if (typeof enabled !== 'boolean' || !validPeer(peer)) throw new Error('Invalid remote LLM settings')
   const prefs = ctx.storageDomain ? await installDefaults(ctx) : undefined
-  const { LlmAdapter } = await ctx.loader.import('@deepseek-ai/dsh-llm')
+  const { LlmAdapter,LlmError } = await ctx.loader.import('@deepseek-ai/dsh-llm')
   let agents
   const loadPolicy=()=>agents?.load.get()??defaultLoad
   const bridge = enabled ? await start({ mode: 'remote', peer, loadPolicy }) : undefined
   const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
-    () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options))
+    () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options), {LlmError})
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
   agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined

@@ -31,8 +31,8 @@ function parseSettings({ enabled, peer, allowedProviders }) {
 
 function snapshot(bridge) {
   if (!bridge) return { state: 'closed' }
-  const { state, ip, message, url, active, queued, limit, diagnostics } = bridge.status()
-  const status = { state, ip, message, active, queued, limit }
+  const { state, ip, message, url, active, queued, limit, diagnostics, restarts, restartAt } = bridge.status()
+  const status = { state, ip, message, active, queued, limit, restarts, restartAt }
   if (diagnostics) status.diagnostics={completed:diagnostics.completed,failed:diagnostics.failed,
     errors:diagnostics.errors.slice(0,32).map(({ref,time,stage,ms,messageCount,imageCount,requestBytes,code,status})=>
       ({ref,time,stage,ms,messageCount,imageCount,requestBytes,code,status}))}

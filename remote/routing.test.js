@@ -16,7 +16,7 @@ function makeAgent(id,initial,parentSession,kind='spawn') {
 }
 async function setup() {
   const state={epoch:1,state:'connected'},bridge={status:()=>state,catalog:async()=>['A','B'].map(account)}
-  const remote=createRemote(class {},bridge,'100.64.1.1',()=>{})
+  const remote=createRemote(class {},bridge,'100.64.1.1',()=>{},undefined,undefined,{attempts:0})
   const [a,b]=(await remote.read()).rows.map(r=>r.models.map(m=>m.id))
   const A=makeAgent('chat-A',pair(a[0],'persistent')),B=makeAgent('chat-B',pair(b[0]))
   const agents=new Map([[A.id,A],[B.id,B]])
@@ -97,7 +97,7 @@ test('no change for resume, fork, local chat or opt-out; failure stops instead o
   for (const options of [{kind:'fork',tool:'subagent_fork'},{source:'resume'}]) assert.deepEqual(await spawn(A,'task',native,options),native)
   const local=makeAgent('local',{provider:'local',model:'local'})
   assert.deepEqual(await spawn(local,'task',native),native)
-  state.state='disconnected';await assert.rejects(spawn(A),/not connected/)
+  state.state='disconnected';await assert.rejects(spawn(A),{code:'REMOTE_OFFLINE'})
   state.state='connected';await routing.setEnabled(false);assert.equal(hooks.prompt({session:A.session}),'')
   assert.deepEqual(await spawn(A,'task',native),native)
   await routing.setEnabled(true);const task=spawn(A);A.model.select(pair(a[1]));await assert.rejects(task,/отменён/)

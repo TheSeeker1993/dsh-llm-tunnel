@@ -2,7 +2,7 @@
 // resampling of the failed model step. Never replay a stream or a tool here.
 const provider = 'llm-remote'
 const legacy = 'REMOTE_PROVIDER'
-const transient = ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'STREAM_CLOSED', 'TIMEOUT', 'TRANSPORT']
+const transient = ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'STREAM_CLOSED', 'TIMEOUT', 'TRANSPORT','CATALOG_NETWORK','CATALOG_TIMEOUT']
 const nativeDefaults = ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT']
 const legacyDefaults = [...nativeDefaults, legacy, 'STREAM_CLOSED']
 const transport = new Map([

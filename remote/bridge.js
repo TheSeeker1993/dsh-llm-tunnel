@@ -104,6 +104,10 @@ const reasons = {
   PI_AI_ERROR:'Адаптер pi-ai сообщил об ошибке без распознанной причины.',
   REMOTE_UNCLASSIFIED:'Не удалось определить причину ошибки провайдера.',
   GATEWAY_STREAM:'Шлюз не смог подготовить или выполнить запрос к модели.',
+  CATALOG_NETWORK:'Рабочий ПК не смог получить каталог ChatGPT. Проверка доступа к модели не завершена.',
+  CATALOG_TIMEOUT:'Рабочий ПК не дождался ответа каталога ChatGPT.',
+  CATALOG_THROTTLED:'ChatGPT ограничил частоту проверки каталога. Подождите перед следующей попыткой.',
+  DISCOVERY_FAILED:'Не удалось подтвердить доступность модели в каталоге провайдера.',
 }
 function category(raw,status,fallback) {
   const code=typeof raw?.code==='string' ? raw.code : ''
@@ -114,6 +118,17 @@ function category(raw,status,fallback) {
   if (status===429) return 'RATE_LIMIT'
   if (status===408 || status===504) return 'TIMEOUT'
   if (status>=500) return 'SERVER'
+  // Multi-Account 0.5.17: UNKNOWN + exact code. 0.5.18: DISCOVERY_FAILED
+  // with an explicit reason prefix after its own second catalog GET.
+  if (!status && (!code || code==='UNKNOWN' || code==='DISCOVERY_FAILED') && typeof raw?.message==='string') {
+    const prefix=/^(CATALOG_NETWORK|CATALOG_TIMEOUT)(?::|$)/.exec(raw.message)
+    if (prefix) return prefix[1]
+    if (raw.message==='CATALOG_THROTTLED') return raw.message
+    if (['CATALOG_ACCOUNT_CHANGED','CONTEXT_WINDOW_UNAVAILABLE','MODE_UNAVAILABLE'].includes(raw.message)) return 'REMOTE_ROUTE'
+    if (['CATALOG_AUTH_REJECTED','CATALOG_SIGNED_OUT','CATALOG_TOKEN_EXPIRED'].includes(raw.message)) return 'AUTH'
+  }
+  if (['CATALOG_AUTH_REJECTED','CATALOG_SIGNED_OUT','CATALOG_TOKEN_EXPIRED'].includes(code)) return 'AUTH'
+  if (['CATALOG_ACCOUNT_CHANGED','MODE_UNAVAILABLE','CONTEXT_WINDOW_UNAVAILABLE'].includes(code)) return 'REMOTE_ROUTE'
   if (code==='context_length_exceeded') return 'CONTEXT_WINDOW_EXCEEDED'
   if (code==='rate_limit_exceeded') return 'RATE_LIMIT'
   if (code==='SESSION_ACCOUNT_REQUIRED' || code==='NO_ADAPTER') return 'REMOTE_ROUTE'
@@ -137,9 +152,12 @@ export function safeFailure(raw,kind='error',fallback='REMOTE_UNCLASSIFIED') {
   const offload=kind==='error' && raw?.code==='IMAGE_OFFLOAD_REQUIRED'
   const count=offload && Number.isInteger(raw.offloadImages) && raw.offloadImages>=1 && raw.offloadImages<=128 ? raw.offloadImages : 0
   const code=kind==='aborted' ? 'ABORTED' : offload ? (count ? 'IMAGE_OFFLOAD_REQUIRED' : 'IMAGE_LIMIT') : category(raw,status,fallback)
-  const delay=raw?.providerRetryAfterMs
+  // Multi-Account caches failed checks for ten seconds. Do not retry into
+  // that same cached failure, or shorten a longer upstream instruction.
+  const floor=code==='CATALOG_NETWORK'||code==='CATALOG_TIMEOUT'?11000:0
+  const delay=Number.isFinite(raw?.providerRetryAfterMs) ? Math.max(floor,raw.providerRetryAfterMs) : floor
   const retry=Number.isFinite(delay) && delay>0 && delay<=2147483647 ? Math.ceil(delay) : undefined
-  const message=`${reasons[code]}${status ? ` HTTP ${status}.` : ''}${retry ? ` Пауза провайдера: ${Math.ceil(retry/1000)} с.` : ''}`
+  const message=`${reasons[code]}${status ? ` HTTP ${status}.` : ''}${retry ? ` Пауза: ${Math.ceil(retry/1000)} с.` : ''}`
   return {code,message,...(count && {offloadImages:count}),...(status && {status}),...(retry && {providerRetryAfterMs:retry})}
 }
 
@@ -152,7 +170,7 @@ function finish(chunk, cache, account) {
   return {type:'finish',reason:{kind},replayState:chunk.replayState && cache.put(chunk.replayState,account)}
 }
 
-const transient = new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED'])
+const transient = new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED','CATALOG_NETWORK','CATALOG_TIMEOUT'])
 const normalFinish = new Set(['stop','tool-calls','max-tokens'])
 
 function readPolicy(loadPolicy) {
@@ -359,6 +377,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   }
   const dir = join(process.env.DSH_PROFILE_DIR || join(homedir(),'.dsh'), 'llm-tunnel-state',mode)
   const proc = launch(exe, [], {windowsHide:true,stdio:['pipe','pipe','ignore'],env})
+  const exited=new Promise(resolve=>proc.once('close',()=>resolve()))
   // Node has accepted the current line when write() returns false. Wait for
   // drain *before* serializing another one. Never retry an accepted frame.
   let paused=false, stall
@@ -426,7 +445,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     status.url = ''
     if (error && !status.message) status.message = 'Сетевой модуль не запущен или завершился.'
     proc.stdin.end()
-    const killer = setTimeout(()=>{if (proc.exitCode == null) proc.kill()},3000)
+    const killer = setTimeout(()=>{if (proc.exitCode == null && proc.pid) proc.kill()},3000)
     killer.unref()
     proc.once('exit',()=>clearTimeout(killer))
   }
@@ -437,6 +456,9 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       if (msg.transfer) release(msg.transfer)
       return
     }
+    // A health check has no model or account access. It must still be able
+    // to answer when every generation slot is occupied.
+    if (op==='ping' && !active.has(id)) return send({id,op,result:{ok:true}}).catch(()=>{})
     if (active.has(id) || !['catalog','stream','part','resets','reset'].includes(op)) return
     if (active.size >= LIMIT) return send({id,op:'error',code:'busy'})
     const ctrl = new AbortController()
@@ -466,7 +488,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     try {
       if (op === 'catalog') {
         const result = await providers.catalog()
-        if (!signal.aborted) await send({id,op:'catalog',result,features:['parts','reset'],limit:LIMIT},signal)
+        if (!signal.aborted) await send({id,op:'catalog',result,features:['parts','reset','ping'],limit:LIMIT},signal)
         return
       }
       if (op === 'part') { await send({id,op,result:appendPart(msg)},signal); return }
@@ -569,13 +591,13 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   proc.once('exit',()=>close(true))
   const lines = createInterface({input:proc.stdout,crlfDelay:Infinity})
   lines.on('line',receive).on('error',()=>close(true)).on('close',()=>close(true))
-  write({mode,peer,dir})
+  try { write({mode,peer,dir}) } catch { close(true) }
 
   async function* call(op, payload, signal, job) {
     if (mode !== 'remote' || !channel || closed) throw Error(OFFLINE)
     signal?.throwIfAborted()
     const id = randomUUID(), initial = channel, queue = []
-    const timeout=op !== 'stream' ? 45000 : payload.persistent ? 86400000 : 300000
+    const timeout=op==='ping' ? 8000 : op !== 'stream' ? 45000 : payload.persistent ? 86400000 : 300000
     const transfer=payload.transfer
     let failure, wake, timer, bytes=0, done=false
     // A caller can pause at a yield indefinitely. Cancellation, disconnect and
@@ -584,7 +606,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       if (!pending.delete(id)) return
       clearTimeout(timer); buffered-=bytes; bytes=queue.length=0
       signal?.removeEventListener('abort',abort)
-      if (!done && initial === channel) void send({id,op:'cancel',transfer}).catch(()=>{})
+      if (!done && op!=='ping' && initial === channel) void send({id,op:'cancel',transfer}).catch(()=>{})
       job?.release()
     }
     function fail(e) { failure ??= e; cleanup(); wake?.() }
@@ -638,6 +660,14 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     try { for await (const result of call(op,payload,job.signal)) return result }
     finally { job.release() }
   }
+  async function ping(signal) {
+    if (!status.features?.includes('ping')) return false
+    for await (const response of call('ping',{},signal)) {
+      if (response.ok!==true) throw Error(OFFLINE)
+      return true
+    }
+    throw Error(OFFLINE)
+  }
   async function prepare(options,signal) {
     const packed=await packAttachments(ctx,options.messages,signal)
     signal.throwIfAborted()
@@ -665,7 +695,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     }
   }
   return {
-    refreshPolicy,
+    refreshPolicy,exited,ping,
     status:labelFor=>({...status,active:mode==='gateway'?active.size:running.size,queued:waiting.length,limit,
       lanes:snapshotLanes(labelFor),
       heavyActive,heavyQueued:waiting.filter(t=>t.heavy).length,
@@ -677,8 +707,10 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       if (!channel || closed) throw Error(OFFLINE)
       options.signal?.throwIfAborted()
       const {weight,heavy}=estimate(options)
+      const queuedAt=Date.now()
       const job=await acquire(options.signal,weight,heavy?600000:120000,{heavy,account,lead:options.chatPriority==='lead'})
       try {
+        if (Date.now()-queuedAt>15000 && status.features?.includes('ping')) await ping(job.signal)
         const persistent=options.reasoningEffort==='persistent'
         const session=persistent && options.sessionId ? createHash('sha256').update(options.sessionId).digest('hex') : undefined
         yield* call('stream',{account,persistent,session,imageOffload:true,...await prepare(options,job.signal)},job.signal,job)

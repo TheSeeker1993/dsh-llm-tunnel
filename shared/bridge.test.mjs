@@ -462,6 +462,32 @@ test('heavy requests respect both limits, small jobs pass and cancellation relea
   h.release('B1');await nextTurn();assert.equal(h.started.at(-1),'C1');h.all();await Promise.all(jobs)
   assert.equal(remote.status().heavyActive,0);assert.equal(remote.status().heavyQueued,0)
 })
+test('gateway responds to pings at full load without model calls or account metadata',async t=>{
+  const h=hold(), {remote,gateway,wire}=setup(t,h.stream)
+  assert.equal(await remote.ping(),false);await remote.catalog()
+  const jobs=Array.from({length:32},(_,i)=>run(remote,i));await nextTurn()
+  assert.equal(await remote.ping(),true)
+  assert.deepEqual(counts(gateway),[32,0,32]);assert.equal(h.started.length,32)
+  const frames=wire.map(s=>JSON.parse(s).data).filter(d=>d.op==='ping')
+  assert.equal(frames.length,2);assert.deepEqual(Object.keys(frames[0]).sort(),['id','op','v'])
+  h.all();await Promise.all(jobs)
+})
+test('a catalog network failure is distinct from authentication or model access denial',()=>{
+  for (const raw of [{code:'CATALOG_NETWORK'},{code:'UNKNOWN',message:'CATALOG_NETWORK'},{code:'CATALOG_TIMEOUT'}]) {
+    const f=safeFailure(raw);assert.match(f.code,/^CATALOG_(NETWORK|TIMEOUT)$/);assert.equal(f.providerRetryAfterMs,11000)
+  }
+  assert.equal(safeFailure({code:'CATALOG_NETWORK',providerRetryAfterMs:24000}).providerRetryAfterMs,24000)
+  assert.equal(safeFailure({code:'CATALOG_NETWORK',status:403}).code,'AUTH')
+  assert.equal(safeFailure({code:'UNKNOWN',message:'CATALOG_NETWORK secret'}).code,'REMOTE_UNCLASSIFIED')
+  assert.equal(safeFailure({code:'CATALOG_ACCOUNT_CHANGED'}).code,'REMOTE_ROUTE')
+  for (const code of ['CATALOG_NETWORK','CATALOG_TIMEOUT']) {
+    const next=safeFailure({code:'DISCOVERY_FAILED',message:`${code}: private detail`})
+    assert.equal(next.code,code);assert.equal(next.providerRetryAfterMs,11000)
+    assert.doesNotMatch(JSON.stringify(next),/private/)
+  }
+  assert.equal(safeFailure({code:'DISCOVERY_FAILED',message:'no access'}).code,'DISCOVERY_FAILED')
+  assert.equal(safeFailure({code:'UNKNOWN',message:'CATALOG_ACCOUNT_CHANGED'}).code,'REMOTE_ROUTE')
+})
 test('helper login must use Tailscale origin',t=>{
   const {remote,client}=setup(t)
   client.event({event:'login',url:'https://login.tailscale.com/a/test'})

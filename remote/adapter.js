@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isIPv4 } from 'node:net'
 import { excessHistoryImages } from './attachments.mjs'
+import { beforeSend } from './preflight.js'
 
 export const provider = 'llm-remote'
 
@@ -68,8 +69,9 @@ function projectImages(messages) {
   })
 }
 
-export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined, isLead=()=>false) {
+export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined, isLead=()=>false, checks={}) {
   let cache, expires = 0, pending, disposed = false, epoch
+  const preflight=beforeSend(peer?bridge:undefined,read,checks)
   const available = () => !disposed && !!peer && bridge?.status().state === 'connected'
   function publish(next) {
     const before = cache?.rows ?? []
@@ -78,11 +80,12 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     if (!disposed && metadata(before) !== metadata(next?.rows ?? [])) changed()
   }
   async function fetchCatalog(signal) {
+    const started=bridge.status().epoch
     try {
       const catalog = catalogFor(peer, await bridge.catalog(signal))
       signal?.throwIfAborted()
-      if (!available()) throw new Error('Gateway is unavailable')
-      expires = Date.now() + 15000
+      if (!available() || started!==bridge.status().epoch) throw new Error('Gateway is unavailable')
+      expires = catalog.routes.size ? Date.now() + 15000 : 0
       publish(catalog)
       return catalog
     } catch (error) {
@@ -90,7 +93,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       throw error
     }
   }
-  async function read(signal, force = false) {
+  async function read(signal, force = false, strict = false) {
     signal?.throwIfAborted()
     if (!available()) {
       publish(undefined)
@@ -102,7 +105,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     }
     // During saturation the UI can display the last snapshot for this channel.
     // New dispatches still revalidate against a fresh catalog after expiry.
-    if (cache && ((!force && Date.now()<expires) || (force && status.active>=status.limit))) return cache
+    if (cache && ((!force && Date.now()<expires) || (force && !strict && status.active>=status.limit))) return cache
     if (!pending) {
       const current={controller:new AbortController(),readers:0}
       pending=current
@@ -124,10 +127,12 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       if (!--task.readers && pending===task) { pending=undefined;task.controller.abort() }
     }
   }
-  async function exact(route, key, signal) {
+  async function exact(route, key, signal, probe=false) {
     if (route !== provider) throw new Error('Wrong remote provider')
     const alias = /^(remote-[a-f0-9]{64})--agent-effort-([a-zA-Z0-9_-]{1,64})$/.exec(key)
-    const entry = (await read(signal)).routes.get(alias ? alias[1] : key)
+    const id=alias ? alias[1] : key
+    const catalog=typeof id==='string' && /^remote-[a-f0-9]{64}$/.test(id) ? await preflight.check(id,signal,probe) : await read(signal)
+    const entry = catalog.routes.get(id)
     if (!entry) throw new Error('Remote account or model unavailable. Select it again.')
     if (alias) {
       const {reasoning}=entry.info
@@ -143,7 +148,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
         const models=Array.from((await read()).routes.values(), entry => entry.info)
         try {
           const child=childDefault()
-          if (child?.provider===provider && child.model.includes('--agent-effort-')) models.push((await exact(provider,child.model)).info)
+          if (child?.provider===provider && child.model.includes('--agent-effort-') && cache?.routes.has(child.model.split('--agent-effort-')[0])) models.push((await exact(provider,child.model)).info)
         } catch { /* A missing child route must not hide other accounts. */ }
         return models
       }
@@ -152,7 +157,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     async resolveModel(route, key, signal) { return (await exact(route, key, signal)).info }
     async *stream(options) {
       options.signal?.throwIfAborted()
-      const entry = await exact(options.provider, options.model, options.signal)
+      const entry = await exact(options.provider, options.model, options.signal,true)
       const projected=projectImages(options.messages)
       if (hasAttachments(projected)) {
         if (!bridge.status().features?.includes('parts')) throw new Error('Для вложений обновите шлюз до 1.2.0 (attachments).')
@@ -192,8 +197,8 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       }
     }
   }()
-  return { adapter, read, available, epoch:()=>bridge?.status().epoch,
+  return { adapter, read, available, epoch:()=>bridge?.status().epoch,ensure:preflight.check,recovery:preflight.snapshot,
     accountLabel:id=>cache?.rows.find(row=>row.id===id)?.label,
     cachedRoute:key=>available() && epoch===bridge.status().epoch ? cache?.routes.get(key) : undefined,
-    close() { disposed = true; cache = undefined; return bridge?.close() } }
+    close() { disposed = true; cache = undefined;preflight.close();pending?.controller.abort(); return bridge?.close() } }
 }

@@ -30,7 +30,7 @@ function fixture() {
   const bridge = { state: 'connected', status() { return { state: this.state } },
     catalog: async () => [account, second], close() { this.closed = true },
     async *stream(id, options) { calls.push({ id, options }); yield finish } }
-  const remote = createRemote(class {}, bridge, peer, () => {})
+  const remote = createRemote(class {}, bridge, peer, () => {},undefined,undefined,{attempts:0})
   return { calls, bridge, remote, adapter: remote.adapter }
 }
 
@@ -77,10 +77,10 @@ test('no dispatch on stale selection, unsupported attachment, cancellation or di
   await assert.rejects(invoke({ model: 'unknown' }), /unavailable/)
   bridge.catalog = async () => [second]
   await remote.read(undefined, true)
-  await assert.rejects(invoke(), /unavailable/)
+  await assert.rejects(invoke(), {code:'REMOTE_ROUTE'})
   bridge.state = 'disconnected'
   assert.deepEqual(await adapter.listModels(), [])
-  await assert.rejects(invoke(), /not connected/)
+  await assert.rejects(invoke(), {code:'REMOTE_OFFLINE'})
   remote.close(); assert.ok(bridge.closed); assert.deepEqual(calls, [])
 })
 
@@ -108,8 +108,8 @@ test('local and remote Kimi with identical model names never replace each other'
   await invoke(provider, route.id)
   assert.equal(calls[0].id, 'provider:kimi-coding')
   assert.equal(calls[0].options.model, 'model-1')
-  bridge.state = 'disconnected'
-  await assert.rejects(invoke(provider, route.id), /not connected/)
+  bridge.state = 'login'
+  await assert.rejects(invoke(provider, route.id), {code:'REMOTE_LOGIN'})
   assert.equal(localCount, 0)
   await invoke(upstream, 'model-1')
   assert.equal(localCount, 1); assert.equal(calls.length, 1)
