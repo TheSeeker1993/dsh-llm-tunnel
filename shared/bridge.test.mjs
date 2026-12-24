@@ -9,7 +9,7 @@ import {createBridge,safeFailure} from './bridge.mjs'
 const options = {model:'one',messages:[{role:'user',content:[{type:'text',text:'Hi'}]}]}
 const end = {type:'finish',reason:{kind:'stop'}}
 const accounts = [{id:'slot',label:'A',provider:'chat',models:[{id:'one',name:'One'}]}]
-function setup(t,stream, catalog=async()=>accounts, extra={}, home={}, work={}, filter=()=>{}) {
+function setup(t,stream, catalog=async()=>accounts, extra={}, home={}, work={}, filter=()=>{}, loadPolicy) {
   const wire=[]
   function pipe() {
     const p = Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){}})
@@ -18,7 +18,7 @@ function setup(t,stream, catalog=async()=>accounts, extra={}, home={}, work={}, 
     return p
   }
   const client=pipe(),server=pipe()
-  const remote=createBridge(home, {mode:'remote',peer:'100.64.0.1'},()=>client)
+  const remote=createBridge(home, {mode:'remote',peer:'100.64.0.1',loadPolicy},()=>client)
   const gateway=createBridge(work, {mode:'gateway',peer:'100.64.0.2',providers:{stream,catalog,...extra}},()=>server)
   t.after(()=>{remote.close();gateway.close()})
   for (const [a,b] of [[client,server],[server,client]]) {
@@ -50,6 +50,143 @@ function hold() {
   }
   return {started,stream,release:id=>gates.get(String(id)).resolve(),all:()=>gates.forEach(g=>g.resolve())}
 }
+
+const dispatch=(remote,account,system,chatPriority,signal)=>Array.fromAsync(remote.stream(account,{...options,system,chatPriority,signal}))
+const lanesWith=(t,stream,loadPolicy)=>setup(t,stream,undefined,{}, {}, {},undefined,loadPolicy)
+const failure=(code,fields={})=>({type:'finish',reason:{kind:'error',failure:{code,...fields}}})
+
+test('default account reserves the sixth slot for a lead, independent of other accounts and RPC',async t=>{
+  const h=hold()
+  const {remote,wire}=setup(t,async function*(id,args){yield* h.stream(args.system,args)},undefined,{resets:async()=>({ok:true})})
+  await remote.catalog()
+  const jobs=Array.from({length:6},(_,i)=>dispatch(remote,'private-account',String(i),'other'))
+  jobs.push(dispatch(remote,'private-account','main','lead'),dispatch(remote,'private-account','next','lead'),dispatch(remote,'other','separate'))
+  await nextTurn()
+  assert.deepEqual(h.started,['0','1','2','3','4','main','separate'])
+  assert.deepEqual(remote.status().lanes,[{active:6,queued:2,limit:6,pausedUntil:0},{active:1,queued:0,limit:6,pausedUntil:0}])
+  assert.doesNotMatch(JSON.stringify(remote.status()),/private-account/)
+  assert.doesNotMatch(wire.join(''),/chatPriority/)
+  assert.deepEqual(await remote.resets('chatgpt:x'),{ok:true})
+  h.release('0');await nextTurn();assert.equal(h.started.at(-1),'next')
+  h.release('main');await nextTurn();assert.equal(h.started.at(-1),'5')
+  h.all();await Promise.all(jobs);assert.deepEqual(remote.status().lanes,[])
+})
+
+test('limit one still admits agents and caps lead overtakes to three',async t=>{
+  const h=hold(), {remote}=lanesWith(t,async function*(id,args){yield* h.stream(args.system,args)},()=>({max:1,heavy:1,adaptive:true}))
+  const jobs=['first','agent','lead1','lead2','lead3','lead4'].map(id=>dispatch(remote,'slot',id,id.startsWith('lead')?'lead':undefined))
+  await nextTurn()
+  for (const id of ['first','lead1','lead2','lead3','agent','lead4']) {
+    assert.equal(h.started.at(-1),id);h.release(id);await nextTurn()
+  }
+  await Promise.all(jobs);assert.deepEqual(remote.status().lanes,[])
+})
+
+test('changing account and heavy caps drains pending work without preempting active streams',async t=>{
+  const h=hold();let policy={max:2,heavy:1,adaptive:false}
+  const {remote}=lanesWith(t,async function*(id,args){yield* h.stream(args.system,args)},()=>policy)
+  const jobs=Array.from({length:4},(_,i)=>Array.fromAsync(remote.stream('slot',{...options,system:String(i),messages:Array(400).fill(options.messages[0])})))
+  await nextTurn();assert.deepEqual(h.started,['0'])
+  policy={max:4,heavy:3,adaptive:false};remote.refreshPolicy();await nextTurn()
+  assert.deepEqual(h.started,['0','1','2'])
+  policy={max:1,heavy:1,adaptive:false};remote.refreshPolicy()
+  assert.deepEqual(remote.status().lanes,[{active:3,queued:1,limit:1,pausedUntil:0}])
+  h.release('0');h.release('1');await nextTurn();assert.equal(h.started.length,3)
+  h.release('2');await nextTurn();assert.equal(h.started.at(-1),'3')
+  h.all();await Promise.all(jobs)
+})
+
+test('one reduction per admission wave, server delay, staggered restart and gradual recovery',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000})
+  const started=[]
+  const {remote}=setup(t,async function*(id,args){
+    started.push(args.system)
+    if(args.system==='first') yield failure('RATE_LIMIT',{providerRetryAfterMs:3000})
+    else if(args.system==='sibling') yield failure('SERVER',{providerRetryAfterMs:5000})
+    else if(args.system==='next') yield failure('TRANSPORT')
+    else yield end
+  })
+  const send=key=>dispatch(remote,'private',key)
+  const tick=async ms=>{t.mock.timers.tick(ms);await nextTurn()}
+  await Promise.all(['first','sibling','old-success'].map(send))
+  assert.deepEqual(remote.status().lanes,[{active:0,queued:0,limit:3,pausedUntil:105000}])
+  const jobs=['probe','next','recover1','recover2','recover3'].map(send)
+  await dispatch(remote,'unrelated','outside');await remote.catalog()
+  await tick(4999);assert.deepEqual(started,['first','sibling','old-success','outside'])
+  await tick(1);assert.equal(started.at(-1),'probe')
+  await tick(499);assert.equal(started.at(-1),'probe')
+  await tick(1);assert.equal(started.at(-1),'next')
+  assert.deepEqual(remote.status().lanes,[{active:0,queued:3,limit:1,pausedUntil:109500}])
+  await tick(3999);assert.equal(started.at(-1),'next')
+  await tick(1);assert.equal(started.at(-1),'recover1')
+  await tick(500);assert.equal(remote.status().lanes[0].limit,1)
+  await tick(500);await Promise.all(jobs);assert.equal(remote.status().lanes[0].limit,2)
+  for(let i=0;i<12;i++){await tick(500);await send('ok')}
+  await tick(500);assert.deepEqual(remote.status().lanes,[])
+  assert.equal(started.length,21)
+})
+
+test('stale failures, canceled jobs and reconnect cannot downgrade fresh settings or replay requests',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:200000})
+  let adaptive=true, count=0
+  const gate=Promise.withResolvers()
+  const {remote,client}=lanesWith(t,async function*(id,args){
+    count++
+    if(args.system==='late') {await gate.promise;yield failure('TIMEOUT',{providerRetryAfterMs:50000});return}
+    yield failure('TIMEOUT')
+  },()=>({max:6,heavy:2,adaptive}))
+  const send=(key,signal)=>dispatch(remote,'a',key,'lead',signal)
+  const late=send('late');await send('first')
+  const stop=new AbortController(), canceled=send('cancel',stop.signal), queued=send('pending')
+  stop.abort();await assert.rejects(canceled,{name:'AbortError'})
+  adaptive=false;remote.refreshPolicy();await queued;assert.equal(count,3)
+  adaptive=true;remote.refreshPolicy();gate.resolve();await late
+  assert.deepEqual(remote.status().lanes,[])
+  await send('degrade');assert.equal(remote.status().lanes[0].limit,3)
+  const abandoned=send('abandoned');client.event({event:'disconnected'});await assert.rejects(abandoned,/Нет связи/)
+  client.event({event:'connected',channel:'two'});t.mock.timers.tick(100000);await nextTurn()
+  assert.equal(count,4);assert.deepEqual(remote.status().lanes,[])
+})
+
+test('legacy peers cannot trigger repeated permanent offloads',async t=>{
+  const {remote}=setup(t,async function*(){yield failure('IMAGE_OFFLOAD_REQUIRED',{offloadImages:10})},undefined,{}, {}, {},msg=>delete msg.imageOffload)
+  const [finish]=await run(remote,'slot')
+  assert.equal(finish.reason.failure.code,'IMAGE_LIMIT')
+  assert.equal(finish.reason.failure.offloadImages,undefined)
+})
+
+test('thrown DSH offload failures use the nested count, not the wrapper',async t=>{
+  const {remote,wire}=setup(t,async function*(id,args){
+    const code='IMAGE_OFFLOAD_REQUIRED'
+    throw Object.assign(Error('secret'),{code,failure:{code,offloadImages:Number(args.system),message:'secret',token:'secret'}})
+  })
+  for (const n of [10,0,500]) {
+    const [finish]=await dispatch(remote,'slot',String(n))
+    assert.equal(finish.reason.failure.code,n===10?'IMAGE_OFFLOAD_REQUIRED':'IMAGE_LIMIT')
+    assert.equal(finish.reason.failure.offloadImages,n===10?10:undefined)
+  }
+  assert.doesNotMatch(wire.join(''),/secret/)
+  assert.deepEqual(remote.status().lanes,[])
+})
+
+test('offload and permanent failures never degrade account throughput or relay arbitrary fields',async t=>{
+  const {remote,wire}=setup(t,async function*(id,args){yield failure(args.system,{offloadImages:8,message:'secret'})})
+  for (const code of ['IMAGE_OFFLOAD_REQUIRED','CONTEXT_WINDOW_EXCEEDED','QUOTA','AUTH','INVALID_REQUEST','CONTENT_FILTER','ABORTED']) {
+    const [finish]=await dispatch(remote,'slot',code)
+    assert.equal(finish.reason.failure.code,code)
+    assert.equal(finish.reason.failure.offloadImages,code==='IMAGE_OFFLOAD_REQUIRED'?8:undefined)
+    assert.deepEqual(remote.status().lanes,[])
+  }
+  assert.doesNotMatch(wire.join(''),/secret/)
+  for(const offloadImages of [undefined,null,0,-1,'1',1.5,129,Infinity,{}]) {
+    const result=safeFailure({code:'IMAGE_OFFLOAD_REQUIRED',offloadImages})
+    assert.equal(result.code,'IMAGE_LIMIT');assert.ok(!('offloadImages' in result))
+  }
+  for(const offloadImages of [1,128]) {
+    const result=safeFailure({code:'IMAGE_OFFLOAD_REQUIRED',offloadImages})
+    assert.equal(result.code,'IMAGE_OFFLOAD_REQUIRED');assert.equal(result.offloadImages,offloadImages)
+  }
+})
 
 for (const n of [10,32,41]) test(`FIFO with ${n} concurrent logical generations`,{timeout:5000}, async t=>{
   const h=hold(), {remote,gateway,wire}=setup(t,h.stream)
@@ -152,11 +289,14 @@ test('backpressure waits for drain on both pipes; canceled writes are not sent t
 test('attachment admission reserves bytes before reading, abort frees a waiting slot',{timeout:5000},async t=>{
   const ctrl=new AbortController(), reads=[],gate=Promise.withResolvers()
   const home={attachments:{async readImage(ref){reads.push(ref.name);await gate.promise;throw Error('test')}}}
-  const {remote}=setup(t,null,undefined,{},home)
+  const {remote}=setup(t,async function*(){yield end},undefined,{},home)
   await remote.catalog()
   const start=(name,signal)=>Array.fromAsync(remote.stream('a',{...options,signal,messages:[{role:'user',content:[0,1].map(i=>({type:'image',attachment:{attachmentId:'sha256:'+String(i).repeat(64),mediaType:'image/png',bytes:40*1024*1024,name}}))}]}))
   const first=start('first'),second=start('second',ctrl.signal)
   await nextTurn();assert.deepEqual(reads,['first']);assert.deepEqual(counts(remote),[1,1,32])
+  // The pending oversized history cannot block a different account's small
+  // request, and the budget still prevents a second attachment read.
+  assert.deepEqual(await run(remote,'another-account'),[end]);assert.deepEqual(reads,['first'])
   ctrl.abort();await assert.rejects(second,{name:'AbortError'})
   gate.resolve();await assert.rejects(first,{code:'REMOTE_ATTACHMENT'})
   assert.deepEqual(reads,['first']);assert.deepEqual(counts(remote),[0,0,32])
@@ -241,11 +381,11 @@ test('preserve DSH failure semantics and bounded retry signals without raw provi
 })
 test('correlate gateway and client errors, never retain raw data or retry a call',async t=>{
   let count=0
-  const {remote,gateway,wire}=setup(t,async function*(){
+  const {remote,gateway,wire}=lanesWith(t,async function*(){
     count++
     if(count===1) throw Object.assign(Error('SECRET'),{code:'ECONNRESET'})
     yield {type:'finish',reason:{kind:'error',failure:{code:'CONTEXT_WINDOW_EXCEEDED',message:'SECRET',requestId:'SECRET'}}}
-  })
+  },()=>({adaptive:false}))
   for(let i=0;i<34;i++) {
     const [finish]=await run(remote,'slot')
     const failure=finish.reason.failure, row=gateway.status().diagnostics.errors[0]

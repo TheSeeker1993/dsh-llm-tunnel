@@ -3,6 +3,23 @@
 // resolves an admitted ref. The receiving DSH creates its own image refs.
 const MiB = 1024 * 1024
 const MAX_TOTAL = 96 * MiB, MAX_COUNT = 128, MAX_TEXT = 2 * MiB
+
+// Image-only histories may exceed the tunnel itself before reaching a model.
+// Let DSH log the smallest required omission; never strip fresh data silently.
+export function excessHistoryImages(messages) {
+  const sizes=[]
+  let bytes=0
+  for (const m of messages) for (const b of m.content) {
+    if (b.type!=='image' || b.offloaded===true) continue
+    const ref=b.attachment
+    if (!['user','tool'].includes(m.role) || !IMAGE_TYPES.has(ref?.mediaType) ||
+        !/^sha256:[a-f0-9]{64}$/.test(ref?.attachmentId) || !Number.isSafeInteger(ref.bytes) || ref.bytes<1 || ref.bytes>MAX_TOTAL) return 0
+    sizes.push(ref.bytes);bytes+=ref.bytes
+  }
+  let n=0
+  while (sizes.length-n>MAX_COUNT || bytes>MAX_TOTAL) bytes-=sizes[n++]
+  return n
+}
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const PASSTHROUGH = new Set(['text','reasoning','tool-call','tool-addition','tool-removal'])
 const INVALID = 'Некорректное вложение или ссылка на вложение.'

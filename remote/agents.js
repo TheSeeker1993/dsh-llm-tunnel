@@ -110,11 +110,34 @@ export function agentPreferences(ctx,table,remote) {
   return {get,save}
 }
 
+export const defaultLoad=Object.freeze({max:6,heavy:2,adaptive:true,retries:10})
+function parseLoad(value) {
+  const {max,heavy,adaptive,retries}=value??{}
+  if (!Number.isInteger(max) || max<1 || max>32 || !Number.isInteger(heavy) || heavy<1 || heavy>Math.min(4,max) ||
+      typeof adaptive!=='boolean' || !Number.isInteger(retries) || retries<0 || retries>10) fail()
+  return {max,heavy,adaptive,retries}
+}
+export function loadPreferences(table) {
+  let writing=false
+  function get() {
+    const raw=table.get('loadPolicy')
+    if (raw===undefined) return defaultLoad
+    try { return parseLoad(JSON.parse(raw)) } catch { return {...defaultLoad,retries:0} }
+  }
+  async function save(value,base) {
+    if (writing || !same(parseLoad(base),get())) fail()
+    writing=true
+    try { await table.put('loadPolicy',JSON.stringify(parseLoad(value)));return get() }
+    finally { writing=false }
+  }
+  return {get,save}
+}
+
 export async function installAgentPreferences(ctx,remote) {
   const {defineDomain,domainTable}=await ctx.loader.import('@deepseek-ai/dsh-storage-domain')
   const {z}=await ctx.loader.import('zod')
   const db=await ctx.storageDomain.open(defineDomain({name:'llm_remote_agents',version:1,tables:{preferences:domainTable(z.string())}}))
   ctx.effect(()=>()=>db.close(),'LLM remote: subagent choices')
   const table=db.table('preferences')
-  return {...agentPreferences(ctx,table,remote),routing:chatRouting(ctx,table,remote)}
+  return {...agentPreferences(ctx,table,remote),routing:chatRouting(ctx,table,remote),load:loadPreferences(table)}
 }

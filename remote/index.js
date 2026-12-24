@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { installDefaults } from './defaults.js'
-import { installAgentPreferences } from './agents.js'
+import { installAgentPreferences, defaultLoad } from './agents.js'
+import { installRetries } from './retries.js'
 import { AttachmentError } from './attachments.mjs'
 import { createRemote, hasAttachments, provider, validPeer } from './adapter.js'
 
@@ -57,6 +58,13 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
           return json({ error: 'reload' }, 403)
         }
         const body = await request.json().catch(() => null)
+        if (body?.action==='loadPolicy') {
+          try {
+            const loadPolicy=await agents.load.save(body.loadPolicy,body.base)
+            bridge?.refreshPolicy?.()
+            return json({loadPolicy})
+          } catch { return json({error:'loadFailed'},409) }
+        }
         if (body?.action==='autoAgents' || body?.action==='ticket') {
           try {
             if (body.action==='autoAgents') return json({autoAgents:await agents.routing.setEnabled(body.enabled)})
@@ -96,8 +104,9 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         try { accounts = (await remote.read(request.signal, query.has('refresh'))).rows }
         catch { catalogError = true }
       }
-      const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued } = bridge?.status() ?? { state: 'disabled' }
+      const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued, lanes } = bridge?.status(remote.accountLabel) ?? { state: 'disabled' }
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
+        loadPolicy:agents?.load?.get()??defaultLoad, lanes:lanes??[],
         message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null, autoAgents:agents?.routing?.enabled()??false,
         ticket:agents?.routing?.ticket(query.get('sessionId'))??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
@@ -108,17 +117,28 @@ export function apply(ctx, config) {
   return mount(ctx, config, async options => (await import('./bridge.js')).createBridge(ctx, options))
 }
 
+// Only an ordinary conversation belonging to a live top-level session may
+// claim a lead slot. Background summaries and title requests share its id.
+export function isLead(ctx,options) {
+  if (!options.sessionId || options.purpose!==undefined) return false
+  const header=ctx.get('agents')?.get(options.sessionId)?.session?.header
+  return !!header && header.origin!=='subagent' && header.origin!=='side' && (header.delegationDepth??0)===0
+}
+
 export async function mount(ctx, config = {}, start) {
   const { enabled = false, peer = '' } = config
   if (typeof enabled !== 'boolean' || !validPeer(peer)) throw new Error('Invalid remote LLM settings')
   const prefs = ctx.storageDomain ? await installDefaults(ctx) : undefined
   const { LlmAdapter } = await ctx.loader.import('@deepseek-ai/dsh-llm')
-  const bridge = enabled ? await start({ mode: 'remote', peer }) : undefined
+  let agents
+  const loadPolicy=()=>agents?.load.get()??defaultLoad
+  const bridge = enabled ? await start({ mode: 'remote', peer, loadPolicy }) : undefined
   const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
-    () => ctx.get('subagentModelSelection')?.defaultRoute())
+    () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options))
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
-  const agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined
+  agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined
+  if (enabled && peer && agents) installRetries(ctx,loadPolicy)
   ctx.connection.fetch.register(settingsRoute(ctx, { enabled, peer }, bridge, remote,prefs,agents))
   if (enabled && peer) ctx.llm.registerAdapter([provider], remote.adapter)
 }

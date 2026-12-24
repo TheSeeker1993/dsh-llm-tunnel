@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isIPv4 } from 'node:net'
+import { excessHistoryImages } from './attachments.mjs'
 
 export const provider = 'llm-remote'
 
@@ -57,7 +58,17 @@ export function catalogFor(peer, accounts) {
   return { rows, routes }
 }
 
-export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined) {
+// Preserve DSH's durable offload decision on each occurrence, including in
+// summaries. Do not copy the local image digest or file path into the prompt.
+function projectImages(messages) {
+  return messages.map(message=>{
+    if (!['user','tool'].includes(message.role) || !message.content.some(b=>b.type==='image' && b.offloaded===true)) return message
+    return {...message,content:message.content.map(b=>b.type==='image' && b.offloaded===true
+      ? {type:'text',text:'[Earlier image omitted by DSH to fit image limits. Read the original again if needed.]'} : b)}
+  })
+}
+
+export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined, isLead=()=>false) {
   let cache, expires = 0, pending, disposed = false, epoch
   const available = () => !disposed && !!peer && bridge?.status().state === 'connected'
   function publish(next) {
@@ -142,15 +153,22 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     async *stream(options) {
       options.signal?.throwIfAborted()
       const entry = await exact(options.provider, options.model, options.signal)
-      if (hasAttachments(options.messages)) {
+      const projected=projectImages(options.messages)
+      if (hasAttachments(projected)) {
         if (!bridge.status().features?.includes('parts')) throw new Error('Для вложений обновите шлюз до 1.2.0 (attachments).')
-        if (!entry.info.inputModalities.includes('image') && options.messages.some(m=>m.content.some(b=>b.type==='image'))) throw new Error('Эта модель не принимает изображения.')
+        if (!entry.info.inputModalities.includes('image') && projected.some(m=>m.content.some(b=>b.type==='image'))) throw new Error('Эта модель не принимает изображения.')
+        const offloadImages=excessHistoryImages(projected)
+        if (offloadImages) {
+          yield {type:'finish',reason:{kind:'error',failure:{code:'IMAGE_OFFLOAD_REQUIRED',offloadImages,
+            message:`Превышен лимит изображений туннеля. Для продолжения DSH нужно исключить старые изображения: ${offloadImages}.`}}}
+          return
+        }
       }
       options.signal?.throwIfAborted()
       if (!available()) throw new Error('Remote LLM disconnected')
       // DSH retains replay state across routes owned by one adapter. Never send
       // another account's opaque provider data to this one.
-      const messages = options.messages.map(message => {
+      const messages = projected.map(message => {
         if (message.role !== 'assistant' || !message.source) return message
         const { replayState, ...source } = message.source
         if (source.provider === provider && source.model === options.model) {
@@ -159,10 +177,23 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
         return { ...message, source }
       })
       const reasoningEffort=options.reasoningEffort ?? entry.childEffort
-      yield* bridge.stream(entry.accountId, { ...options, ...(reasoningEffort && {reasoningEffort}), messages, provider: entry.upstream, model: entry.original })
+      const stream=bridge.stream(entry.accountId, { ...options, chatPriority:isLead(options)?'lead':'background',
+        ...(reasoningEffort && {reasoningEffort}), messages, provider: entry.upstream, model: entry.original })
+      for await (const chunk of stream) {
+        if (chunk.type==='finish' && chunk.reason?.failure?.code==='IMAGE_OFFLOAD_REQUIRED') {
+          const count=chunk.reason.failure.offloadImages
+          const retained=messages.reduce((n,m)=>n+(['user','tool'].includes(m.role) ? m.content.filter(b=>b.type==='image').length : 0),0)
+          if (!Number.isInteger(count) || count<1 || count>128 || count>retained || chunk.reason.kind!=='error') {
+            yield {type:'finish',reason:{kind:'error',failure:{code:'IMAGE_LIMIT',message:'Шлюз не смог определить число изображений для выгрузки. Уменьшите число вложений.'}}}
+            return
+          }
+        }
+        yield chunk
+      }
     }
   }()
   return { adapter, read, available, epoch:()=>bridge?.status().epoch,
+    accountLabel:id=>cache?.rows.find(row=>row.id===id)?.label,
     cachedRoute:key=>available() && epoch===bridge.status().epoch ? cache?.routes.get(key) : undefined,
     close() { disposed = true; cache = undefined; return bridge?.close() } }
 }

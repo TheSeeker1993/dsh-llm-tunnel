@@ -123,7 +123,8 @@ test('local routes stay available even during enrollment; only remote attachment
       on(event, handler) { assert.equal(event, 'llm/stream'); guard = handler } }
     await mount(ctx, config, options => { started = options; return fixture().bridge })
     if (config.enabled) {
-      assert.deepEqual(started, { mode: 'remote', peer: config.peer ?? '' })
+      assert.deepEqual(started.loadPolicy(),{max:6,heavy:2,adaptive:true,retries:10})
+      assert.equal(started.mode,'remote');assert.equal(started.peer,config.peer??'')
       assert.deepEqual(registered, config.peer ? [provider] : undefined)
       let count = 0
       async function* next() { count++; yield finish }

@@ -61,7 +61,14 @@ window.__ModuleLoader__.load({
         warning: 'Локальные модели работают напрямую с этого компьютера. Удалённые — только через шлюз, без автоматического переключения.',
         notice: 'Шлюз получает историю, результаты инструментов, код и изображения. Начиная с версии 1.2.1 шлюз очищает временные копии изображений после запроса. Для других файлов передаётся путь к копии для домашних инструментов.',
         running: 'Запросы', queued: 'В очереди', capacity: 'Лимит одновременных запросов',
-        heavy:'Из них крупных', heavyHint:'Крупные истории: до 2 одновременно на аккаунт, 4 на туннель. Ожидание до 10 минут.',
+        heavy:'Из них крупных', heavyHint:'До 4 крупных запросов на туннель. Ожидание до 10 минут. Лимит аккаунта — в настройках нагрузки.',
+        loadTitle:'Нагрузка и повторы', loadMax:'Запросов на аккаунт', loadHeavy:'Из них крупных', loadRetries:'Повторов при сбое',
+        loadHint:'Ограничиваются одновременные запросы, а не число агентов. При лимите выше 1 одно место зарезервировано для основного чата. На весь туннель — до 4 крупных запросов.',
+        loadAdaptive:'Автоматически снижать нагрузку', loadAdaptiveHint:'После временных сбоев лимит аккаунта снижается, после успешных ответов постепенно восстанавливается.',
+        loadRetryHint:'Повторы временных сбоев на один шаг могут расходовать квоту. 0 отключает их, но не паузы аккаунта. Если провайдер запросит паузу дольше 30 с, продолжите вручную. Отключите отдельное дополнение «Повторы удалённых запросов».',
+        loadDraft:'Изменения не сохранены', loadSaving:'Сохраняем лимиты…',
+        loadDefaults:'Рекомендуемые значения', loadSave:'Сохранить лимиты', loadFailed:'Сохранение лимитов не подтверждено. Проверьте значения и обновите страницу.',
+        loadConflict:'Лимиты изменены в другой вкладке. Загрузите текущие значения перед редактированием.', loadCurrent:'Текущие лимиты по аккаунтам', loadPause:'Пауза до',
         agents: 'Субагенты', agentsHint: 'Общий выбор для новых независимых субагентов, если ведущий не указал модель. Не меняет основной чат, уже запущенных агентов и ответвления (fork).',
         autoAgents: 'Аккаунт текущего чата', autoHint: 'В удалённом ChatGPT новые независимые субагенты остаются на аккаунте чата даже при исчерпании квоты. Ведущий выбирает доступный уровень Sol (low, medium, high, xhigh) или Astra high для диагностики. Persistent автоматически не включается.',
         manualAgents: 'Общие настройки DSH', autoScope: 'Общие настройки действуют в локальных чатах и у других провайдеров. В удалённом ChatGPT они не меняют аккаунт. Ограничения DSH сохраняются.',
@@ -111,7 +118,14 @@ window.__ModuleLoader__.load({
         warning: 'Local models connect directly. Remote models use only the gateway, without automatic fallback.',
         notice: 'The gateway receives history, tool results, code and images. Gateway 1.2.1 and later clean up temporary images after the request. Other files share a read-only path for home tools.',
         running: 'Requests', queued: 'Queued', capacity: 'Concurrent request limit',
-        heavy:'Large requests', heavyHint:'Large histories: 2 per account, 4 per tunnel. Up to 10 minutes in the queue.',
+        heavy:'Large requests', heavyHint:'Up to 4 large requests per tunnel. Up to 10 minutes in the queue. See load settings for the account limit.',
+        loadTitle:'Load and retries', loadMax:'Requests per account', loadHeavy:'Of which large', loadRetries:'Retries per failure',
+        loadHint:'Limits apply to concurrent requests, not agent count. Above 1, one slot is reserved for the main chat. Up to 4 large requests per tunnel.',
+        loadAdaptive:'Reduce load automatically', loadAdaptiveHint:'Temporary failures lower the account limit. Successful responses gradually restore it.',
+        loadRetryHint:'Per-step retries for temporary failures may use quota. Set 0 to disable retries, not account pauses. Resume manually if Retry-After exceeds 30 s. Disable the separate Remote request retries extension.',
+        loadDraft:'Unsaved changes', loadSaving:'Saving limits…',
+        loadDefaults:'Recommended values', loadSave:'Save limits', loadFailed:'Could not confirm the changes. Check the limits and reload the page.',
+        loadConflict:'Limits changed in another tab. Reload the current values before editing.', loadCurrent:'Current limits by account', loadPause:'Paused until',
         agents: 'Subagents', agentsHint: 'Shared default for new independent subagents unless the lead specifies a model. Does not change the main chat, existing agents or forks.',
         autoAgents: 'Use the current chat account', autoHint: 'New independent subagents in remote ChatGPT stay on the chat account even when quota runs out. The lead chooses an available Sol effort (low, medium, high, xhigh) or Astra high for diagnostics. Persistent is never automatic.',
         manualAgents: 'Shared DSH settings', autoScope: 'Shared settings apply to local chats and other providers. They do not switch remote ChatGPT accounts. DSH restrictions still apply.',
@@ -161,7 +175,14 @@ window.__ModuleLoader__.load({
         warning: '本地模型直接连接。远程模型只能通过网关访问，不自动切换。',
         notice: '网关接收历史、工具结果、代码和图片。网关 1.2.1 及以上版本会在请求结束后清理临时图片。其他文件仅提供供本地工具使用的只读路径。',
         running: '运行中的请求', queued: '排队中', capacity: '并发请求上限',
-        heavy:'其中大型请求', heavyHint:'大型请求每个账户最多并行 2 个，隧道共 4 个。最多排队 10 分钟。',
+        heavy:'其中大型请求', heavyHint:'隧道最多并行 4 个大型请求，最多排队 10 分钟。账号上限见负载设置。',
+        loadTitle:'负载与重试', loadMax:'每个账号的并发数', loadHeavy:'其中大型请求', loadRetries:'失败重试次数',
+        loadHint:'此处限制的是并发请求数，而非智能体数量。上限大于 1 时为主会话预留一个位置。整个隧道最多同时处理 4 个大型请求。',
+        loadAdaptive:'自动降低负载', loadAdaptiveHint:'出现临时故障时降低账号并发上限，收到成功响应后逐步恢复。',
+        loadRetryHint:'每步仅在临时故障时重试，可能消耗额度。设为 0 可停用重试，但账号仍可能暂停。提供商要求等待超过 30 秒时需手动继续。请停用单独安装的「远程请求重试」插件。',
+        loadDraft:'更改尚未保存', loadSaving:'正在保存限制…',
+        loadDefaults:'推荐值', loadSave:'保存限制', loadFailed:'无法确认保存结果，请检查设置并刷新页面。',
+        loadConflict:'其他页面已修改限制。请重新加载当前值后再编辑。', loadCurrent:'各账号当前并发上限', loadPause:'暂停至',
         agents: '子智能体', agentsHint: '新建独立子智能体的通用默认模型，除非主智能体另行指定。不更改主会话、已启动的智能体或分支（fork）。',
         autoAgents: '使用当前会话的账号', autoHint: '远程 ChatGPT 的新独立子智能体会使用当前会话的账号，即使额度耗尽也不自动切换。主智能体根据可用性选择 Sol（low、medium、high、xhigh）或用 Astra high 进行诊断。不自动启用 Persistent。',
         manualAgents: 'DSH 通用设置', autoScope: '通用设置适用于本地会话和其他提供商，不会切换远程 ChatGPT 的账号。DSH 限制仍然有效。',
@@ -409,6 +430,68 @@ window.__ModuleLoader__.load({
         feedback==='saved' ? h('span',{role:'status'},t('saved')) : feedback && alert(t(feedback)))
     }
 
+    const recommendedLoad={max:6,heavy:2,adaptive:true,retries:10}
+    const sameLoad=(a,b)=>Object.keys(recommendedLoad).every(key=>a?.[key]===b?.[key])
+    function LoadSettings({t,data,busy,setBusy,savedPatch,refresh}) {
+      const {loadPolicy,nonce}=data
+      const [draft,setDraft]=useState(null), [feedback,notify]=useState('')
+      const writing=useRef(null)
+      useEffect(()=>()=>{writing.current?.abort()},[])
+      const current=draft?.value??loadPolicy
+      const conflict=draft && !sameLoad(draft.base,loadPolicy) && !sameLoad(current,loadPolicy)
+      const blocked=busy || !nonce || !!conflict
+      function change(patch) {
+        const value={...current,...patch}
+        value.heavy=Math.min(value.heavy,value.max,4)
+        setDraft(sameLoad(value,loadPolicy)?null:{base:loadPolicy,value})
+        notify('')
+      }
+      function count(label,key,min,max) {
+        return h('label',{style:{...stack,gap:4}},t(label),h('select',{
+          style:{...field,width:'100%',fontVariantNumeric:'tabular-nums'},value:current[key],disabled:blocked,
+          onChange:e=>change({[key]:Number(e.target.value)})},
+          Array.from({length:max-min+1},(_,i)=>h('option',{key:i,value:min+i},min+i))))
+      }
+      async function save() {
+        if (blocked || writing.current || sameLoad(current,loadPolicy)) return
+        const c=writing.current=new AbortController()
+        setBusy(true); notify('loadSaving')
+        try {
+          const {max,heavy,adaptive,retries}=current
+          const result=await request('',c.signal,{action:'loadPolicy',base:draft.base,loadPolicy:{max,heavy,adaptive,retries}},nonce)
+          if (c.signal.aborted) return
+          if (!sameLoad(current,result.loadPolicy)) throw Error()
+          setDraft(null);savedPatch({loadPolicy:result.loadPolicy});notify('saved')
+        } catch { if(!c.signal.aborted){notify('loadFailed');refresh()} }
+        finally { writing.current=null;setBusy(false) }
+      }
+      const now=Date.now()
+      const lanes=(data.state==='connected' && Array.isArray(data.lanes) ? data.lanes : [])
+        .filter(lane=>lane.active>0 || lane.queued>0 || lane.limit<loadPolicy.max || lane.pausedUntil>now)
+      return h('section',{style:{...stack,borderTop:border,paddingTop:14},'aria-label':t('loadTitle')},
+        h('h3',{style:{fontSize:15,margin:0}},t('loadTitle')),
+        h('div',{style:{...stack,gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',alignItems:'end'}},
+          count('loadMax','max',1,32),count('loadHeavy','heavy',1,Math.min(current.max,4)),count('loadRetries','retries',0,10)),
+        h('div',{style:muted},t('loadHint')),
+        h('label',{style:row},h('input',{type:'checkbox',role:'switch',checked:current.adaptive,disabled:blocked,
+          onChange:e=>change({adaptive:e.target.checked})}),t('loadAdaptive')),
+        current.adaptive && h('div',{style:muted},t('loadAdaptiveHint')),
+        h('div',{style:muted},t('loadRetryHint')),
+        h('div',{style:row},button(t('loadSave'),save,blocked||sameLoad(current,loadPolicy),true),
+          button(t('loadDefaults'),()=>change(recommendedLoad),blocked||sameLoad(current,recommendedLoad)),
+          conflict && button(t('refresh'),()=>{setDraft(null);notify('');refresh()},busy),
+          !conflict && feedback!=='loadFailed' && (feedback || !sameLoad(current,loadPolicy)) &&
+            h('span',{role:'status',style:muted},t(feedback || 'loadDraft'))),
+        conflict ? alert(t('loadConflict')) : feedback==='loadFailed' && alert(t(feedback)),
+        lanes.length>0 && h('div',{style:{...stack,gap:4,fontVariantNumeric:'tabular-nums'}},
+          h('strong',null,t('loadCurrent')),
+          lanes.map(({key,label,active,queued,limit,pausedUntil},i)=>h('div',{key:key??i,style:row},
+            h('strong',{style:{overflowWrap:'anywhere'}},`${label??''} · #${key??i+1}`),
+            h('span',null,`${t('running')}: ${active} / ${limit}`),
+            h('span',{style:muted},`${t('queued')}: ${queued}`),
+            pausedUntil>now && h('span',{style:{color:accent}},`${t('loadPause')} ${new Date(pausedUntil).toLocaleTimeString()}`)))))
+    }
+
     function Settings({ t }) {
       const { data, loading, refresh, savedDefault, savedAgents, savedPatch } = useSnapshot(false, true)
       const [agentBusy,setAgentBusy] = useState(false)
@@ -460,6 +543,7 @@ window.__ModuleLoader__.load({
           h('div', { style: row }, button(t('save'), save, saving || agentBusy || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
           feedback && feedback !== 'saved' && alert(t(feedback))),
         data && h(AgentSettings,{key:data.nonce,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,onSaved:savedAgents,onRefresh:refresh,savedPatch}),
+        data?.loadPolicy && h(LoadSettings,{key:`load:${data.nonce}`,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,savedPatch,refresh}),
         h('div', { style: { borderTop: border, paddingTop: 12 } }, h('strong', null, t('where')), ' ', t('hint'), ' ', t('notice')))
     }
 

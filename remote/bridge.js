@@ -81,6 +81,7 @@ const reasons = {
   CONTEXT_WINDOW_EXCEEDED:'Превышено окно контекста модели. Уменьшите историю или начните новый чат со сводкой.',
   REQUEST_TOO_LARGE:'Запрос слишком велик по объёму данных. Сократите историю и вложения.',
   IMAGE_LIMIT:'Провайдер отклонил количество или размер изображений. Уменьшите число кадров или их разрешение.',
+  IMAGE_OFFLOAD_REQUIRED:'Для этого запроса требуется выгрузить часть изображений из контекста.',
   INVALID_IMAGE:'Провайдер не принял формат или данные изображения.',
   CONTENT_FILTER:'Провайдер сообщил о блокировке запроса фильтром содержимого.',
   INVALID_REQUEST:'Провайдер отклонил параметры или содержимое запроса. Проверьте модель, историю и инструменты.',
@@ -133,11 +134,13 @@ function category(raw,status,fallback) {
 }
 export function safeFailure(raw,kind='error',fallback='REMOTE_UNCLASSIFIED') {
   const status=Number.isInteger(raw?.status) && raw.status>=400 && raw.status<=599 ? raw.status : undefined
-  const code=kind==='aborted' ? 'ABORTED' : category(raw,status,fallback)
+  const offload=kind==='error' && raw?.code==='IMAGE_OFFLOAD_REQUIRED'
+  const count=offload && Number.isInteger(raw.offloadImages) && raw.offloadImages>=1 && raw.offloadImages<=128 ? raw.offloadImages : 0
+  const code=kind==='aborted' ? 'ABORTED' : offload ? (count ? 'IMAGE_OFFLOAD_REQUIRED' : 'IMAGE_LIMIT') : category(raw,status,fallback)
   const delay=raw?.providerRetryAfterMs
   const retry=Number.isFinite(delay) && delay>0 && delay<=2147483647 ? Math.ceil(delay) : undefined
   const message=`${reasons[code]}${status ? ` HTTP ${status}.` : ''}${retry ? ` Пауза провайдера: ${Math.ceil(retry/1000)} с.` : ''}`
-  return {code,message,...(status && {status}),...(retry && {providerRetryAfterMs:retry})}
+  return {code,message,...(count && {offloadImages:count}),...(status && {status}),...(retry && {providerRetryAfterMs:retry})}
 }
 
 function finish(chunk, cache, account) {
@@ -149,59 +152,177 @@ function finish(chunk, cache, account) {
   return {type:'finish',reason:{kind},replayState:chunk.replayState && cache.put(chunk.replayState,account)}
 }
 
-export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
+const transient = new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED'])
+const normalFinish = new Set(['stop','tool-calls','max-tokens'])
+
+function readPolicy(loadPolicy) {
+  let settings
+  try { settings=loadPolicy?.() } catch { /* use safe defaults */ }
+  const {max,heavy,adaptive}=settings ?? {}
+  const slots=Number.isInteger(max) && max>=1 && max<=LIMIT ? max : 6
+  const cap=Math.min(slots,4)
+  return {max:slots,heavy:Number.isInteger(heavy) && heavy>=1 && heavy<=cap ? heavy : Math.min(2,cap),adaptive:adaptive!==false}
+}
+
+export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = spawn) {
   if (!['gateway','remote'].includes(mode)) throw Error('Неизвестный режим')
   const status = {state:'starting',ip:'',url:'',message:''}
   const diagnostics={completed:0,failed:0,errors:[]}
   const pending = new Map(), active = new Map(), cache = replayCache()
-  const waiting = [], running = new Set(), heavySlots=new Map()
-  let heavyActive=0
+  const waiting = [], running = new Set(), lanes=new Map()
+  let heavyActive=0, policy=readPolicy(loadPolicy), policyEpoch=0, wakeTimer
   let limit = mode === 'gateway' ? LIMIT : LEGACY, budget = 0, buffered = 0
+  function accountLane(account) {
+    prune(Date.now())
+    let lane=lanes.get(account)
+    if (!lane) {
+      lane={active:0,queued:0,background:0,heavy:0,limit:policy.max,wave:0,errors:0,successes:0,pausedUntil:0}
+      lanes.set(account,lane)
+    }
+    return lane
+  }
+  function refreshPolicy() {
+    const next=readPolicy(loadPolicy)
+    const changed=next.max!==policy.max || next.adaptive!==policy.adaptive || next.heavy!==policy.heavy
+    if (!changed) return
+    if (policy.adaptive!==next.adaptive) policyEpoch++
+    policy=next
+    for (const lane of lanes.values()) {
+      if (!policy.adaptive) {
+        lane.pausedUntil=0; lane.errors=0; lane.successes=0; lane.wave++
+      }
+      lane.limit=lane.errors ? Math.min(lane.limit,policy.max) : policy.max
+    }
+    drain()
+  }
+  // Only an actual model outcome affects that account. The first transient
+  // failure ends its admission wave: sibling errors cannot halve the limit
+  // repeatedly, but a longer server-provided pause is still binding.
+  function observe(lane,wave,epoch,reason) {
+    if (!policy.adaptive || epoch!==policyEpoch) return
+    if (reason?.kind==='error' && transient.has(reason.failure?.code)) {
+      const delay=reason.failure.providerRetryAfterMs, now=Date.now()
+      if (Number.isFinite(delay) && delay>0 && delay<=2147483647) {
+        lane.pausedUntil=Math.max(lane.pausedUntil,now+Math.ceil(delay))
+      }
+      if (lane.wave===wave) {
+        lane.wave++; lane.successes=0
+        lane.limit=Math.max(1,Math.floor(lane.limit/2))
+        lane.errors=Math.min(5,lane.errors+1)
+        lane.pausedUntil=Math.max(lane.pausedUntil,now+Math.min(30000,2000*2**(lane.errors-1)))
+      }
+    } else if (lane.errors && lane.wave===wave && normalFinish.has(reason?.kind) && ++lane.successes>=3) {
+      lane.successes=0
+      lane.limit=Math.min(policy.max,lane.limit+1)
+      if (lane.limit===policy.max) lane.errors=0
+    }
+    drain()
+  }
+  // Select among eligible lanes only. A blocked account cannot hold up
+  // another. Allow three priority overtakes per older ticket; neither lead
+  // chats nor background workers get unlimited preference. RPC stays FIFO.
+  function selectTicket(now) {
+    let oldest=-1, selected=-1, nextWake=Infinity
+    for (let i=0;i<waiting.length;i++) {
+      const {lane,heavy,lead,weight}=waiting[i]
+      if (lane) {
+        if (lane.active>=lane.limit || (!lead && lane.background>=Math.max(1,lane.limit-1))) continue
+        if (heavy && (heavyActive>=4 || lane.heavy>=policy.heavy)) continue
+        if (lane.pausedUntil>now) { nextWake=Math.min(nextWake,lane.pausedUntil); continue }
+      }
+      if (oldest<0) oldest=i
+      if (weight+budget<=TOTAL) {
+        if (selected<0 || lead) selected=i
+        if (lead || !lane) break
+      }
+      // Short requests may pass one waiting for bytes, but cannot keep
+      // consuming its budget indefinitely. Do not lose that priority on abort.
+      if (waiting[oldest].passed>=3) break
+    }
+    if (selected>=0 && selected!==oldest) waiting[oldest].passed++
+    if (selected<0 && Number.isFinite(nextWake)) wakeTimer=setTimeout(drain,nextWake-now)
+    return selected
+  }
+  function prune(now) {
+    for (const [account,lane] of lanes) {
+      if (lane.active || lane.queued) continue
+      if (lane.pausedUntil<=now && (!lane.errors || now-lane.pausedUntil>=300000)) lanes.delete(account)
+    }
+  }
+  const labelSalt=randomUUID()
+  function snapshotLanes(labelFor) {
+    const now=Date.now()
+    prune(now)
+    const rows=[]
+    for (const [account,{active,queued,limit,pausedUntil}] of lanes) {
+      if (active || queued || pausedUntil>now || limit<policy.max) {
+        const row={active,queued,limit,pausedUntil:pausedUntil>now?pausedUntil:0}
+        if (typeof labelFor==='function') {
+          row.key=createHash('sha256').update(labelSalt).update(account).digest('hex').slice(0,8)
+          row.label=labelFor(account)
+        }
+        rows.push(row)
+      }
+    }
+    return rows
+  }
   // FIFO applies to logical jobs, not each individual fragment. Never queue a
   // continuation behind its own job, or pre-pack a burst of 32 large images.
   function drain() {
+    clearTimeout(wakeTimer)
+    prune(Date.now())
     while (channel && !closed && waiting.length && running.size<limit) {
-      // Oldest eligible job. Skip saturated image lanes but preserve byte
-      // reservation priority so a large request cannot starve forever.
-      const index=waiting.findIndex(t=>!t.heavy || (heavyActive<4 && (heavySlots.get(t.account)??0)<2))
-      if (index<0 || waiting[index].weight+budget>TOTAL) break
+      const now=Date.now(), index=selectTicket(now)
+      if (index<0) break
       const [ticket]=waiting.splice(index,1)
-      if (ticket.heavy) {
-        heavyActive++
-        heavySlots.set(ticket.account,(heavySlots.get(ticket.account)??0)+1)
+      const {lane,lead,heavy}=ticket
+      const wave=lane?.wave, epoch=policyEpoch
+      if (lane) {
+        lane.queued--; lane.active++
+        if (!lead) lane.background++
+        if (heavy) {heavyActive++;lane.heavy++}
+        // Avoid a synchronized retry burst at the end of a shared cooldown.
+        if (lane.errors) lane.pausedUntil=now+500
       }
       ticket.detach()
       const ctrl = new AbortController()
       const cancel = () => ctrl.abort(ticket.signal.reason)
       ticket.signal?.addEventListener('abort',cancel,{once:true})
       running.add(ctrl); budget+=ticket.weight
-      ticket.resolve({signal:ctrl.signal,release() {
+      let observed=false
+      ticket.resolve({signal:ctrl.signal,record(reason){
+        if (!lane || observed || ctrl.signal.aborted || !running.has(ctrl)) return
+        observed=true
+        observe(lane,wave,epoch,reason)
+      },release() {
         ticket.signal?.removeEventListener('abort',cancel)
         if (running.delete(ctrl)) {
           budget-=ticket.weight
-          if (ticket.heavy) {
-            heavyActive--
-            const count=heavySlots.get(ticket.account)-1
-            if (count) heavySlots.set(ticket.account,count)
-            else heavySlots.delete(ticket.account)
+          if (lane) {
+            lane.active--
+            if (!lead) lane.background--
+            if (heavy) {heavyActive--;lane.heavy--}
           }
           drain()
         }
       }})
     }
   }
-  function acquire(signal, weight, timeout, heavy=false, account) {
+  function acquire(signal, weight, timeout, stream) {
     signal?.throwIfAborted()
     if (mode!=='remote' || !channel || closed) throw Error(OFFLINE)
     if (waiting.length>=QUEUE) throw Error(ERRORS.full)
     return new Promise((resolve,reject)=>{
       const abort=()=>ticket.fail(signal.reason)
       const timer=setTimeout(()=>ticket.fail(Error(ERRORS.wait)),timeout)
-      const ticket={signal,weight,heavy,account,resolve,
+      const lane=stream && accountLane(stream.account)
+      if (lane) lane.queued++
+      const ticket={signal,weight,lane,lead:stream?.lead,heavy:stream?.heavy,passed:0,resolve,
         detach(){ clearTimeout(timer); signal?.removeEventListener('abort',abort) },
         fail(error) {
           const index=waiting.indexOf(ticket)
           if (index<0) return
+          if (lane) lane.queued--
           waiting.splice(index,1); ticket.detach(); reject(error); drain()
         },
       }
@@ -289,7 +410,8 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
     if (mode==='remote') limit=LEGACY
     for (const ticket of waiting.slice()) ticket.fail(Error(OFFLINE))
     for (const job of running) job.abort(Error(OFFLINE))
-    running.clear(); budget=0; heavySlots.clear(); heavyActive=0
+    clearTimeout(wakeTimer)
+    running.clear(); budget=0; lanes.clear(); heavyActive=0
     for (const key of uploads.keys()) release(key)
     for (const p of pending.values()) p.fail(Error(OFFLINE))
     for (const controller of active.values()) controller.abort()
@@ -323,6 +445,11 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
     const started=Date.now()
     let messageCount=0,imageCount=0,stage='request',requestBytes=0
     function failureFrame(failure,kind='error') {
+      // Older clients repack even DSH-marked images. Never ask them to
+      // permanently offload occurrences they would keep retransmitting.
+      if (failure.code==='IMAGE_OFFLOAD_REQUIRED' && msg.imageOffload!==true) {
+        failure={code:'IMAGE_LIMIT',message:'Превышен лимит изображений. Для штатной выгрузки старых кадров обновите клиент до 1.6.0.'}
+      }
       const ref=randomUUID().slice(0,8), time=Date.now()
       diagnostics.failed++
       diagnostics.errors.unshift({ref,time,stage,ms:time-started,messageCount,imageCount,requestBytes,code:failure.code,status:failure.status})
@@ -393,7 +520,10 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
       }
     } catch (e) {
       if (op==='stream' && !signal.aborted && stage!=='request' && stage!=='delivery' && e?.message!==ERRORS.size) {
-        const failure=safeFailure(e,'error',stage==='provider'?'GATEWAY_STREAM':'REMOTE_ATTACHMENT')
+        // DSH LlmError.fromFailure keeps structured fields such as
+        // offloadImages on .failure rather than on the thrown wrapper.
+        const source=typeof e?.failure?.code==='string' ? e.failure : e
+        const failure=safeFailure(source,'error',stage==='provider'?'GATEWAY_STREAM':'REMOTE_ATTACHMENT')
         await send(failureFrame(failure),signal).catch(()=>{})
         return
       }
@@ -441,7 +571,7 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
   lines.on('line',receive).on('error',()=>close(true)).on('close',()=>close(true))
   write({mode,peer,dir})
 
-  async function* call(op, payload, signal, releaseSlot) {
+  async function* call(op, payload, signal, job) {
     if (mode !== 'remote' || !channel || closed) throw Error(OFFLINE)
     signal?.throwIfAborted()
     const id = randomUUID(), initial = channel, queue = []
@@ -455,17 +585,23 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
       clearTimeout(timer); buffered-=bytes; bytes=queue.length=0
       signal?.removeEventListener('abort',abort)
       if (!done && initial === channel) void send({id,op:'cancel',transfer}).catch(()=>{})
-      releaseSlot?.()
+      job?.release()
     }
     function fail(e) { failure ??= e; cleanup(); wake?.() }
     function abort() { fail(signal.reason || Error('Отменено')) }
     function touch() {
       clearTimeout(timer)
-      timer = setTimeout(()=>fail(Error(ERRORS.timeout)),timeout)
+      timer = setTimeout(()=>{
+        job?.record({kind:'error',failure:{code:'TIMEOUT'}})
+        fail(Error(ERRORS.timeout))
+      },timeout)
     }
     function push(msg) {
       if (failure || done) return
-      if (msg.op === 'error') return fail(Error(Object.hasOwn(ERRORS,msg.code) ? ERRORS[msg.code] : ERRORS.failed))
+      if (msg.op === 'error') {
+        if (msg.code==='timeout') job?.record({kind:'error',failure:{code:'TIMEOUT'}})
+        return fail(Error(Object.hasOwn(ERRORS,msg.code) ? ERRORS[msg.code] : ERRORS.failed))
+      }
       if (op === 'stream' ? msg.op !== 'chunk' || !types.has(msg.chunk?.type) : msg.op !== op || (op==='catalog' ? !Array.isArray(msg.result) : !msg.result || typeof msg.result!=='object')) return fail(Error(ERRORS.failed))
       if (op==='catalog') {
         status.features = Array.isArray(msg.features) ? msg.features : []
@@ -474,6 +610,7 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
       }
       const size = Buffer.byteLength(JSON.stringify(msg))
       if (bytes+size>MAX || buffered+size>TOTAL || queue.length>=8192) return fail(Error(ERRORS.size))
+      if (op==='stream' && msg.chunk.type==='finish') job.record(msg.chunk.reason)
       bytes+=size; buffered+=size
       queue.push({msg,size}); touch(); wake?.()
     }
@@ -528,7 +665,9 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
     }
   }
   return {
-    status:()=>({...status,active:mode==='gateway'?active.size:running.size,queued:waiting.length,limit,
+    refreshPolicy,
+    status:labelFor=>({...status,active:mode==='gateway'?active.size:running.size,queued:waiting.length,limit,
+      lanes:snapshotLanes(labelFor),
       heavyActive,heavyQueued:waiting.filter(t=>t.heavy).length,
       ...(mode==='gateway' && {diagnostics:structuredClone(diagnostics)})}),close:()=>close(),
     catalog:signal=>single('catalog',{},signal),
@@ -538,11 +677,11 @@ export function createBridge(ctx, {mode,peer='',providers}, launch = spawn) {
       if (!channel || closed) throw Error(OFFLINE)
       options.signal?.throwIfAborted()
       const {weight,heavy}=estimate(options)
-      const job=await acquire(options.signal,weight,heavy?600000:120000,heavy,account)
+      const job=await acquire(options.signal,weight,heavy?600000:120000,{heavy,account,lead:options.chatPriority==='lead'})
       try {
         const persistent=options.reasoningEffort==='persistent'
         const session=persistent && options.sessionId ? createHash('sha256').update(options.sessionId).digest('hex') : undefined
-        yield* call('stream',{account,persistent,session,...await prepare(options,job.signal)},job.signal,job.release)
+        yield* call('stream',{account,persistent,session,imageOffload:true,...await prepare(options,job.signal)},job.signal,job)
       } finally { job.release() }
     },
   }
