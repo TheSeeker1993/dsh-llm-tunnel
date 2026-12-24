@@ -69,11 +69,18 @@ window.__ModuleLoader__.load({
         loadDraft:'Изменения не сохранены', loadSaving:'Сохраняем лимиты…',
         loadDefaults:'Рекомендуемые значения', loadSave:'Сохранить лимиты', loadFailed:'Сохранение лимитов не подтверждено. Проверьте значения и обновите страницу.',
         loadConflict:'Лимиты изменены в другой вкладке. Загрузите текущие значения перед редактированием.', loadCurrent:'Текущие лимиты по аккаунтам', loadPause:'Пауза до',
-        agents: 'Субагенты', agentsHint: 'В удалённом ChatGPT ведущий выбирает модель и глубину рассуждений для каждого нового независимого субагента на аккаунте чата. Окно модели — стандартное (GPT-6.2 Sol — 500K). Окно основного чата не меняется.',
-        agentsLegacy: 'Старая модель по умолчанию или список разрешённых моделей могут мешать запуску. Один раз сбросьте старые правила туннеля.',
-        agentClear: 'Сбросить старые настройки субагентов', agentConfirm: 'Удалить модель по умолчанию и разрешения для субагентов, заданные в старой версии туннеля? Локальные правила DSH сохранятся.',
-        agentsConflict: 'Настройки DSH изменились. Сброс касается только старых настроек туннеля.',
-        agentsFailed: 'Сброс не подтверждён. Проверьте актуальные настройки DSH.', agentsCleared: 'Старые настройки субагентов сброшены.',
+        agents: 'Субагенты', agentsHint: 'Здесь показаны модели со стандартным окном контекста, доступные хотя бы на одном аккаунте. Субагент запускается на аккаунте чата, только если выбранная модель там доступна, без подмены. Окно основного чата не меняется.',
+        agentsScope: 'Меняется глобальный список моделей субагентов DSH. Уже действующие локальные правила сохраняются.',
+        agentsLegacy: 'Сохранены старые правила туннеля. Сохранение заменит их новым списком; их также можно сбросить.',
+        agentsNoList: 'Свой список не задан.', agentsChooseAll: 'Выбрать все', agentsRefresh: 'Обновить модели',
+        agentsLoading: 'Загружаем модели…', agentsCatalogFailed: 'Не удалось загрузить список моделей. Попробуйте обновить его.',
+        agentsUnavailable: 'DSH не предоставил настройки субагентов. Проверьте, включён ли штатный модуль выбора моделей субагентов.',
+        agentsMissing: 'Некоторых выбранных моделей нет в каталоге. Чтобы заменить выбор доступными моделями, нажмите «Выбрать все», затем снимите лишние флажки.',
+        agentsSave: 'Сохранить список', agentsConfirmSave: 'Заменить прежние разрешённые удалённые модели выбранными?',
+        agentsDisable: 'Отключить свой список', agentsClear: 'Сбросить старые правила', agentsConfirmClear: 'Удалить правила субагентов, сохранённые туннелем? При отсутствии конфликта восстановятся прежние настройки.',
+        agentsConflict: 'Глобальные правила DSH изменились. Изменить список нельзя — доступен только сброс правил туннеля.',
+        agentsDraftConflict: 'Сохранённые правила изменились, пока вы выбирали модели. Ваш выбор сохранён как черновик, но применить его нельзя.', agentsDiscard: 'Отменить правки',
+        agentsFailed: 'Изменение не подтверждено. Проверьте актуальные настройки DSH.', agentsCleared: 'Правила субагентов, сохранённые туннелем, удалены.',
         newChats: 'По умолчанию для новых чатов', defaultFailed: 'Не удалось сохранить модель для новых чатов.',
         model: 'Выбрать модель', local: 'Локально', other: 'Другие', remote: 'Удалённые модели', search: 'Поиск модели', close: 'Закрыть',
         context: 'Окно контекста', standard: 'База', effort: 'Рассуждения', busy: 'Модель можно сменить после завершения работы.',
@@ -115,11 +122,18 @@ window.__ModuleLoader__.load({
         loadDraft:'Unsaved changes', loadSaving:'Saving limits…',
         loadDefaults:'Recommended values', loadSave:'Save limits', loadFailed:'Could not confirm the changes. Check the limits and reload the page.',
         loadConflict:'Limits changed in another tab. Reload the current values before editing.', loadCurrent:'Current limits by account', loadPause:'Paused until',
-        agents: 'Subagents', agentsHint: 'For each new independent subagent the lead chooses a model and reasoning effort on the current ChatGPT account. Models use their standard window (500K for GPT-6.2 Sol). The main chat keeps its selected window.',
-        agentsLegacy: 'An old default or model list may block launches. Reset the legacy tunnel rules once.',
-        agentClear: 'Reset legacy subagent settings', agentConfirm: 'Remove the default model and subagent permissions set by older tunnel versions? Local DSH rules will be preserved.',
-        agentsConflict: 'DSH settings have changed. Only legacy tunnel settings will be reset.',
-        agentsFailed: 'Reset not confirmed. Check the current DSH settings.', agentsCleared: 'Legacy subagent settings reset.',
+        agents: 'Subagents', agentsHint: 'These models use their standard context windows and are available on at least one account. A subagent runs on the chat account only if the selected model is available there, with no substitution. The main chat keeps its context window.',
+        agentsScope: 'This changes the global DSH subagent model list. Existing local rules are preserved.',
+        agentsLegacy: 'Legacy tunnel rules are saved. Saving a new list replaces them; you can also reset them.',
+        agentsNoList: 'No custom list is set.', agentsChooseAll: 'Select all', agentsRefresh: 'Refresh models',
+        agentsLoading: 'Loading models…', agentsCatalogFailed: 'Could not load the model list. Try refreshing it.',
+        agentsUnavailable: 'DSH subagent settings are unavailable. Check that the native subagent model selection plugin is enabled.',
+        agentsMissing: 'Some selected models are not in the catalog. To replace the selection with available models, select all, then uncheck any you do not want.',
+        agentsSave: 'Save list', agentsConfirmSave: 'Replace the previously allowed remote models with the selected models?',
+        agentsDisable: 'Disable custom list', agentsClear: 'Reset legacy rules', agentsConfirmClear: 'Remove the subagent rules saved by the tunnel? If there is no conflict, the previous settings will be restored.',
+        agentsConflict: 'Global DSH rules have changed. You can only reset tunnel rules, not edit the list.',
+        agentsDraftConflict: 'Saved rules changed while you were selecting models. Your draft is still here, but it cannot be applied.', agentsDiscard: 'Discard edits',
+        agentsFailed: 'Change not confirmed. Check the current DSH settings.', agentsCleared: 'Subagent rules saved by the tunnel were removed.',
         newChats: 'Default for new chats', defaultFailed: 'Could not save the default for new chats.',
         model: 'Select model', local: 'Local', other: 'Other', remote: 'Remote models', search: 'Find a model', close: 'Close',
         context: 'Context', standard: 'default', effort: 'Reasoning', busy: 'Wait until generation stops to switch models.',
@@ -161,11 +175,18 @@ window.__ModuleLoader__.load({
         loadDraft:'更改尚未保存', loadSaving:'正在保存限制…',
         loadDefaults:'推荐值', loadSave:'保存限制', loadFailed:'无法确认保存结果，请检查设置并刷新页面。',
         loadConflict:'其他页面已修改限制。请重新加载当前值后再编辑。', loadCurrent:'各账号当前并发上限', loadPause:'暂停至',
-        agents: '子智能体', agentsHint: '主智能体可为每个新建的独立子智能体选择当前 ChatGPT 账号可用的模型和推理强度。使用模型的标准上下文窗口（GPT-6.2 Sol 为 500K），主会话的窗口不变。',
-        agentsLegacy: '旧的默认模型或模型列表可能会阻止启动，请重置一次旧版隧道规则。',
-        agentClear: '重置旧版子智能体设置', agentConfirm: '要移除旧版隧道设置的子智能体默认模型和权限吗？本地 DSH 规则将保留。',
-        agentsConflict: 'DSH 设置已更改。仅重置旧版隧道的设置。',
-        agentsFailed: '未确认重置结果。请检查当前 DSH 设置。', agentsCleared: '旧版子智能体设置已重置。',
+        agents: '子智能体', agentsHint: '此处仅列出至少一个账号可用的标准上下文模型。仅当所选模型在当前会话账号可用时，才会在该账号上启动子智能体，不会改用其他模型。主会话的上下文窗口不变。',
+        agentsScope: '此操作将更改 DSH 全局子智能体模型列表，保留已生效的本地规则。',
+        agentsLegacy: '已保存旧版隧道规则。保存新列表会替换旧规则，也可以直接重置。',
+        agentsNoList: '未设置自定义列表。', agentsChooseAll: '全选', agentsRefresh: '刷新模型',
+        agentsLoading: '正在加载模型…', agentsCatalogFailed: '无法加载模型列表，请尝试刷新。',
+        agentsUnavailable: 'DSH 子智能体设置不可用，请检查是否已启用原生子智能体模型选择插件。',
+        agentsMissing: '部分已选模型不在目录中。若要改选可用模型，请先全选，再取消勾选不需要的模型。',
+        agentsSave: '保存列表', agentsConfirmSave: '要用所选模型替换先前允许的远程模型吗？',
+        agentsDisable: '停用自定义列表', agentsClear: '重置旧版规则', agentsConfirmClear: '要移除隧道保存的子智能体规则吗？没有冲突时会恢复先前的设置。',
+        agentsConflict: 'DSH 全局规则已更改。只能重置隧道规则，不能修改列表。',
+        agentsDraftConflict: '选择模型期间，已保存的规则发生变化。草稿仍保留，但无法应用。', agentsDiscard: '放弃修改',
+        agentsFailed: '未确认更改结果，请检查当前 DSH 设置。', agentsCleared: '已移除隧道保存的子智能体规则。',
         newChats: '新会话默认模型', defaultFailed: '无法保存新会话默认模型。',
         model: '选择模型', local: '本地', other: '其他', remote: '远程模型', search: '搜索模型', close: '关闭',
         context: '上下文', standard: '默认', effort: '推理强度', busy: '生成期间无法切换模型。',
@@ -303,34 +324,105 @@ window.__ModuleLoader__.load({
         data.heavyQueued>0 && h('span',{style:{flexBasis:'100%'}},t('heavyHint')))
     }
 
+    const standardAgentId=id=>typeof id==='string' && /^[a-z0-9][a-z0-9._-]{0,95}$/i.test(id) && !/^remote-|--ctx-|--agent-effort-/i.test(id)
+    const sameAgentIds=(a,b)=>a.size===b.size && [...a].every(id=>b.has(id))
+    const agentModelTitle=id=>id.replace(/^gpt-/,'GPT-').replace(/-(sol|astra)$/i,(_,name)=>` ${name[0].toUpperCase()+name.slice(1)}`)
+
     function AgentSettings({t,data,busy,setBusy,onRefresh,savedPatch}) {
-      const {nonce,agentPolicy:policy}=data
-      const legacy=!!policy?.defaultModel || !!policy?.allowed?.length
-      const [feedback,notify]=useState('')
+      const {nonce,agentPolicy:policy,state}=data??{}
+      const connected=state==='connected'
+      const [catalog,setCatalog]=useState(null), [catalogEpoch,reloadCatalog]=React.useReducer(n=>n+1,0)
+      const [draft,setDraft]=useState(null), [feedback,notify]=useState('')
       const writing=useRef(null)
       useEffect(()=>()=>{writing.current?.abort()},[])
-      const blocked=busy || !nonce || !legacy || typeof policy?.revision!=='string'
-      async function clear() {
-        if (blocked || writing.current || !window.confirm(t('agentConfirm'))) return
+      useEffect(()=>{
+        if (!nonce) return
+        const c=new AbortController(), key={nonce,connected,epoch:catalogEpoch}
+        setCatalog({...key,loading:true})
+        async function load() {
+          try {
+            const result=await request('?agentModels',AbortSignal.any([c.signal,AbortSignal.timeout(60000)]))
+            if (c.signal.aborted) return
+            if (result.nonce!==nonce || !Array.isArray(result.agentModels)) throw Error()
+            const models=new Map()
+            for (const model of result.agentModels) {
+              if (!standardAgentId(model?.id) || models.has(model.id)) continue
+              const {id,contextWindow}=model
+              const efforts=Array.isArray(model.efforts) ? [...new Set(model.efforts.filter(e=>typeof e==='string' && /^[a-z0-9_-]{1,24}$/i.test(e)))] : []
+              models.set(id,{id,contextWindow,efforts})
+            }
+            setCatalog({...key,models})
+          } catch { if (!c.signal.aborted) setCatalog({...key,error:true}) }
+        }
+        void load()
+        return ()=>c.abort()
+      },[nonce,connected,catalogEpoch])
+
+      const activeCatalog=catalog?.nonce===nonce && catalog?.connected===connected && catalog?.epoch===catalogEpoch ? catalog : null
+      const models=activeCatalog?.models
+      const allowed=Array.isArray(policy?.allowed) ? policy.allowed : []
+      const saved=new Set(allowed.filter(r=>r?.provider===REMOTE && standardAgentId(r.model)).map(r=>r.model))
+      const hasRules=!!policy?.defaultModel || allowed.length>0
+      const legacy=!!policy?.defaultModel || allowed.some(r=>r?.provider!==REMOTE || !standardAgentId(r.model))
+      const selected=draft?.ids??saved
+      const blocked=busy || !nonce || typeof policy?.revision!=='string'
+      const draftConflict=!!draft && !!nonce && typeof policy?.revision==='string' && (draft.nonce!==nonce || draft.revision!==policy.revision)
+      const editingBlocked=blocked || !!policy?.conflict || draftConflict
+      const missing=!!models && [...selected].some(id=>!models.has(id))
+      const canSave=!editingBlocked && !!models && !missing && selected.size>0 && (legacy || !sameAgentIds(saved,selected))
+      function change(ids) {
+        if (editingBlocked || !models || writing.current) return
+        setDraft(sameAgentIds(saved,ids)?null:{nonce,revision:policy.revision,ids})
+        notify('')
+      }
+      async function save(clear) {
+        if (writing.current || (clear ? blocked || !hasRules : !canSave)) return
+        if (!window.confirm(`${t(clear?'agentsConfirmClear':'agentsConfirmSave')}\n\n${t('agentsScope')}`)) return
         const c=writing.current=new AbortController()
         setBusy(true); notify('')
+        const ids=clear ? new Set() : selected
         try {
-          const agentPolicy={defaultModel:null,allowed:[],revision:policy.revision}
-          const {agentPolicy:next}=await request('',c.signal,{action:'agents',agentPolicy},nonce)
+          const agentPolicy={defaultModel:null,allowed:[...ids].map(model=>({provider:REMOTE,model})),revision:policy.revision}
+          const {agentPolicy:next}=await request('',AbortSignal.any([c.signal,AbortSignal.timeout(30000)]),{action:'agents',agentPolicy},nonce)
           if (c.signal.aborted) return
-          if (next?.defaultModel!==null || !Array.isArray(next.allowed) || next.allowed.length || next.conflict || typeof next.revision!=='string') throw Error()
-          savedPatch({agentPolicy:next}); notify('agentsCleared')
+          if (next?.defaultModel!==null || next.conflict || typeof next.revision!=='string' || !Array.isArray(next.allowed) ||
+            next.allowed.length!==ids.size || !sameAgentIds(new Set(next.allowed.filter(r=>r?.provider===REMOTE).map(r=>r.model)),ids)) throw Error()
+          setDraft(null); savedPatch({agentPolicy:next}); notify(clear?'agentsCleared':'saved')
         } catch { if(!c.signal.aborted){ notify('agentsFailed'); onRefresh() } }
-        finally { writing.current=null; setBusy(false) }
+        finally { if (!c.signal.aborted) { writing.current=null; setBusy(false) } }
       }
-      return h('section',{style:{...stack,gap:6,borderTop:border,paddingTop:14},'aria-label':t('agents')},
+      if (!data && !draft) return null
+      return h('section',{style:{...stack,borderTop:border,paddingTop:14},'aria-label':t('agents')},
         h('h3',{style:{fontSize:15,margin:0}},t('agents')),
         h('div',{style:muted},t('agentsHint')),
-        legacy && h(React.Fragment,null,
-          h('div',null,t('agentsLegacy')),
-          policy.conflict && alert(t('agentsConflict')),
-          h('div',{style:row},button(t('agentClear'),clear,blocked))),
-        feedback==='agentsCleared' ? !legacy && h('span',{role:'status'},t(feedback)) : feedback && alert(t(feedback)))
+        h('div',{style:muted},t('agentsScope')),
+        data && !policy && alert(t('agentsUnavailable')),
+        legacy ? h('div',null,t('agentsLegacy')) : policy && !hasRules && h('div',{style:muted},t('agentsNoList')),
+        policy?.conflict && alert(t('agentsConflict')),
+        draftConflict && alert(t('agentsDraftConflict')),
+        h('div',{style:row},
+          button(t('agentsRefresh'),reloadCatalog,!nonce || busy || activeCatalog?.loading),
+          !!models?.size && button(t('agentsChooseAll'),()=>change(new Set(models.keys())),editingBlocked || sameAgentIds(selected,new Set(models.keys())))),
+        nonce && (!activeCatalog || activeCatalog.loading) && h('span',{role:'status',style:muted},t('agentsLoading')),
+        activeCatalog?.error && alert(t('agentsCatalogFailed')),
+        models?.size===0 && h('span',{role:'status',style:muted},t('none')),
+        !!models?.size && h('div',{role:'group','aria-label':t('agents'),style:{...stack,gap:4}},[...models.values()].map(({id,contextWindow,efforts})=>
+          h('label',{key:id,style:{...row,border,borderRadius:8,padding:'6px 10px'}},
+            h('input',{type:'checkbox',checked:selected.has(id),disabled:editingBlocked,onChange:e=>{
+              const next=new Set(selected)
+              if(e.target.checked) next.add(id); else next.delete(id)
+              change(next)
+            }}),
+            h('strong',null,agentModelTitle(id)),
+            Number.isSafeInteger(contextWindow) && contextWindow>0 && h('span',{style:muted},`${t('context')}: ${contextWindow%1000===0?`${contextWindow/1000}K`:contextWindow}`),
+            !!efforts.length && h('span',{style:muted},`${t('effort')}: ${efforts.join(', ')}`)))),
+        missing && models.size>0 && h('div',{style:muted},t('agentsMissing')),
+        h('div',{style:row},
+          button(t('agentsSave'),()=>save(false),!canSave,true),
+          hasRules && button(t(legacy?'agentsClear':'agentsDisable'),()=>save(true),blocked),
+          draft && !policy?.conflict && button(t('agentsDiscard'),()=>{setDraft(null);notify('')},busy),
+          feedback && feedback!=='agentsFailed' && h('span',{role:'status'},t(feedback))),
+        feedback==='agentsFailed' && alert(t(feedback)))
     }
 
     const recommendedLoad={max:6,heavy:2,adaptive:true,retries:10}
@@ -446,7 +538,7 @@ window.__ModuleLoader__.load({
           h('div', { style: muted }, t('help')),
           h('div', { style: row }, button(t('save'), save, saving || agentBusy || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
           feedback && feedback !== 'saved' && alert(t(feedback))),
-        data && h(AgentSettings,{key:data.nonce,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,onRefresh:refresh,savedPatch}),
+        h(AgentSettings,{data,t,busy:saving||agentBusy,setBusy:setAgentBusy,onRefresh:refresh,savedPatch}),
         data?.loadPolicy && h(LoadSettings,{key:`load:${data.nonce}`,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,savedPatch,refresh}),
         h('div', { style: { borderTop: border, paddingTop: 12 } }, h('strong', null, t('where')), ' ', t('hint'), ' ', t('notice')))
     }

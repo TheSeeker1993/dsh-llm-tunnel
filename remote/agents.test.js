@@ -102,3 +102,36 @@ test('settings require a nonce and explicit write; report real queue counters',a
   const reset=()=>route.fetch(new Request(url,{method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},body:JSON.stringify({action:'agents',agentPolicy:{revision:agents.get().revision,...clear}})}))
   assert.equal((await reset()).status,200);assert.equal((await reset()).status,409);assert.deepEqual(options.config,{})
 })
+
+test('model type confirmation replaces old remote slots, retains enabled local routes, and is reversible',async()=>{
+  const previous={provider,model:'remote-'+'f'.repeat(64)}
+  const initial={enabled:true,allowedModels:[previous,local],defaultModel:local,other:'keep'}
+  const {ctx,agents,options,bridge,remote,save}=await fixture(initial)
+  bridge.catalog=async()=>['A','B'].map(id=>({...account(id),models:account(id).models.map(m=>({...m,context:{contextWindow:500000}})),
+    agentCatalog:[{id:'sol',efforts:['low','high']},...(id==='A'?[{id:'astra',efforts:['high']}]:[])]}))
+  const api=settingsRoute(ctx,{},bridge,remote,undefined,agents),url='http://localhost/api/dsh-llm-remote'
+  const {nonce,agentModels,...others}=await (await api.fetch(new Request(url+'?agentModels'))).json()
+  assert.deepEqual(others,{});assert.deepEqual(agentModels.map(m=>m.id),['astra','sol'])
+  assert.doesNotMatch(JSON.stringify(agentModels),/label|account|remote-|chatgpt:/)
+  const sol={provider,model:'sol'},astra={provider,model:'astra'}
+  const req=policy=>api.fetch(new Request(url,{method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},body:JSON.stringify({action:'agents',agentPolicy:policy})}))
+  for (const invalid of [[sol,sol],[local],[previous],[{provider,model:'sol--ctx-272k'}],[{provider,model:'missing'}]]) await assert.rejects(save({defaultModel:null,allowed:invalid}))
+  assert.deepEqual(options.config,initial)
+  const policy={defaultModel:null,allowed:[sol],revision:agents.get().revision}
+  assert.equal((await req(policy)).status,200)
+  assert.equal((await req(policy)).status,409)
+  assert.deepEqual(options.config,{...initial,allowedModels:[local,sol]})
+  assert.equal(agents.get().conflict,false)
+  await save({defaultModel:null,allowed:[sol,astra]});assert.deepEqual(options.config.allowedModels,[local,sol,astra])
+  bridge.status=()=>({state:'closed'})
+  await save(clear);assert.deepEqual(options.config,initial)
+})
+
+test('inactive allowlists are not silently enabled while confirming remote types',async()=>{
+  const initial={enabled:false,allowedModels:[local]}
+  const {options,bridge,save}=await fixture(initial)
+  bridge.catalog=async()=>[{...account('A'),models:[{...account('A').models[1],context:{contextWindow:500000}}],agentCatalog:[{id:'sol',efforts:['high']}]}]
+  const allowed=[{provider,model:'sol'}]
+  await save({defaultModel:null,allowed});assert.deepEqual(options.config,{enabled:true,allowedModels:allowed})
+  await save(clear);assert.deepEqual(options.config,initial)
+})

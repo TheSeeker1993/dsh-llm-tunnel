@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { childKey, provider } from './adapter.js'
 import { chatRouting } from './routing.js'
+import { isFamily } from './profiles.js'
 
 const empty=()=>({defaultModel:null,allowed:[]})
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -19,7 +20,7 @@ function merge(base,policy) {
   const result={...base}
   if (policy.defaultModel) result.defaultModel=nativeDefault(policy.defaultModel)
   if (policy.allowed.length) {
-    const previous=base.enabled ? base.allowedModels ?? [] : []
+    const previous=base.enabled ? (base.allowedModels??[]).filter(r=>!policy.types || r.provider!==provider) : []
     result.enabled=true
     result.allowedModels=[...previous,...policy.allowed.filter(r=>!includes(previous,r))]
   }
@@ -42,9 +43,9 @@ function undo(current,record) {
   return result
 }
 
-// Old releases could merge a global list into DSH. Keep only the explicit
-// undo operation; the new client must never install global agent defaults.
-export function agentPreferences(ctx,table) {
+// Persist only model types after owner confirmation. Keep a reversible copy
+// of the previous native policy, never set a global default or pin a slot.
+export function agentPreferences(ctx,table,remote) {
   let busy=false
   function snapshot() {
     const editor=ctx.get('configEditor')
@@ -64,9 +65,21 @@ export function agentPreferences(ctx,table) {
     busy=true
     try {
       const {entry,editor,current,record,view}=snapshot()
-      if (!record || value?.revision!==view.revision || value.defaultModel!==null || !Array.isArray(value.allowed) || value.allowed.length) fail()
+      if (value?.revision!==view.revision || value.defaultModel!==null || !Array.isArray(value.allowed) || value.allowed.length>64) fail()
+      const allowed=value.allowed.map(r=>{
+        if (r?.provider!==provider || !isFamily(r.model)) fail()
+        return pair(r)
+      })
+      const base=native(undo(current,record))
+      let next=base,after=null
+      if (allowed.length) {
+        if (view.conflict || new Set(allowed.map(r=>r.model)).size!==allowed.length) fail()
+        const offered=await remote.agentModels(signal)
+        if (allowed.some(r=>!offered.some(m=>m.id===r.model))) fail()
+        const policy={types:true,defaultModel:null,allowed}
+        next=merge(base,policy);after={base,policy}
+      } else if (!record) fail()
       signal?.throwIfAborted()
-      const next=native(undo(current,record)),after=null
       if (!same(next,current)) {
         await table.put('routes',JSON.stringify({pending:true,before:record,after,next}))
         await editor.edit(entry,raw=>{
@@ -116,5 +129,5 @@ export async function installAgentPreferences(ctx,remote) {
   ctx.effect(()=>()=>db.close(),'LLM remote: subagent choices')
   const table=db.table('preferences')
   chatRouting(ctx,remote)
-  return {...agentPreferences(ctx,table),load:loadPreferences(table)}
+  return {...agentPreferences(ctx,table,remote),load:loadPreferences(table)}
 }

@@ -23,7 +23,7 @@ async function setup() {
   const state={epoch:1,state:'connected'},sent=[]
   const bridge={status:()=>state,catalog:async()=>['A','B'].map(account),
     async *stream(id,o){sent.push([id,o.model,o.reasoningEffort]);yield {type:'finish',reason:{kind:'stop'}}}}
-  const remote=createRemote(class {},bridge,'100.64.1.1',()=>{},undefined,undefined,{attempts:0})
+  const remote=createRemote(class {},bridge,'100.64.1.1',()=>{},undefined,undefined,{attempts:0,allowed:()=>state.allowed})
   const [a,b]=(await remote.read()).rows.map(r=>r.models.map(m=>m.id))
   const A=makeAgent('chat-A',pair(a[0],'persistent')),B=makeAgent('chat-B',pair(b[0]))
   const agents=new Map([[A.id,A],[B.id,B]])
@@ -121,4 +121,47 @@ test('a temporary missing account report is not equivalent to unrestricted acces
   bridge.catalog=async()=>[{...account('A'),agentCatalog:null}]
   await remote.read(undefined,true)
   await assert.rejects(spawn(A),{code:'REMOTE_CATALOG'})
+})
+
+test('one approved family launches on each parent account, never through an unbound route',async()=>{
+  const {a,b,A,B,state,spawn,remote,sent,hooks}=await setup()
+  state.allowed=[pair(sol),pair(extra)]
+  const route=pair(sol,'medium')
+  const children=await Promise.all([A,B].map(p=>spawn(p,'work',route,{args:{provider,model:sol,reasoning_effort:'medium'}})))
+  assert.deepEqual(children,[pair(a[1],'medium'),pair(b[1],'medium')])
+  for (const c of children) await Array.fromAsync(remote.adapter.stream({...c,messages:[]}))
+  assert.deepEqual(sent,[['A',sol,'medium'],['B',sol,'medium']])
+  assert.match(hooks.prompt({session:B.session}),/use provider llm-remote/)
+  assert.doesNotMatch(hooks.prompt({session:B.session}),/astra|terra|Private label/)
+  await assert.rejects(spawn(B,'work',pair(extra,'medium'),{args:pair(extra)}),/отменён/)
+  await assert.rejects(spawn(A,`[${astra}:high] task`),/отменён/)
+  await assert.rejects(Array.fromAsync(remote.adapter.stream({...route,messages:[]})),/unavailable/)
+  await assert.rejects(spawn(makeAgent('local',{provider:'local',model:'other'}),'work',route,{args:route}),/отменён/)
+  assert.equal(sent.length,2)
+})
+
+test('simultaneous native discovery is isolated by chat; outside discovery the normal picker still has both accounts',async()=>{
+  const {A,B,state,hooks,remote}=await setup()
+  state.allowed=[pair(sol),pair(extra)]
+  const discover=(agent,fn)=>hooks['tools/execute']({name:'list_subagent_models',agent,arguments:{provider}},fn)
+  const [first,second]=await Promise.all([A,B].map(p=>discover(p,()=>remote.adapter.listModels())))
+  assert.deepEqual(first.map(m=>m.id),[sol,extra]);assert.deepEqual(second.map(m=>m.id),[sol])
+  assert.doesNotMatch(JSON.stringify([first,second]),/Private|chatgpt:|remote-[a-f0-9]{64}/)
+  const exact=await discover(A,()=>remote.adapter.resolveModel(provider,sol))
+  assert.equal(exact.id,sol);assert.equal(exact.context.contextWindow,500000)
+  await assert.rejects(discover(B,()=>remote.adapter.resolveModel(provider,extra)))
+  assert.ok((await remote.adapter.listModels()).some(m=>m.name.includes('Private label')))
+})
+
+test('typed routes require fresh account confirmation; stale catalogs, revocation and an unsupported depth fail closed',async()=>{
+  const {A,state,ctx,spawn,bridge}=await setup()
+  state.allowed=[pair(sol)]
+  const run=()=>spawn(A,'work',pair(sol,'medium'),{args:pair(sol)})
+  bridge.catalog=async()=>[{...account('A'),agentCatalog:undefined},account('B')]
+  await assert.rejects(run(),/отменён/)
+  bridge.catalog=async()=>[{...account('A'),agentCatalog:[{id:sol,efforts:['low']}]},account('B')]
+  await assert.rejects(run(),/отменён/)
+  bridge.catalog=async()=>[account('A'),account('B')]
+  ctx.llm.resolveCallConfig=async r=>{state.allowed=undefined;return r}
+  await assert.rejects(run(),/отменён/)
 })

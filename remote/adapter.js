@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { isIPv4 } from 'node:net'
 import { excessHistoryImages } from './attachments.mjs'
 import { beforeSend } from './preflight.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { isFamily, modelTypes } from './profiles.js'
 
 export const provider = 'llm-remote'
 
@@ -79,6 +81,31 @@ function projectImages(messages) {
 
 export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined, isLead=()=>false, checks={}) {
   let cache, expires = 0, pending, disposed = false, epoch
+  const scope=new AsyncLocalStorage()
+  function aliases(catalog) {
+    const policy=checks.allowed?.()
+    if (!Array.isArray(policy)) return []
+    const key=scope.getStore()?.key
+    const rows=key===undefined ? catalog.rows : catalog.rows.filter(row=>row.id===catalog.routes.get(key)?.accountId)
+    return modelTypes(rows).filter(m=>policy.some(r=>r.provider===provider && r.model===m.id)).map(({id,contextWindow,efforts})=>{
+      const info={provider,id,name:`${id} · ${contextWindow/1000}K`,context:{contextWindow},inputModalities:['text']}
+      if (efforts.length) {
+        info.reasoning={efforts:efforts.map(id=>({id,name:id}))}
+        const standard=['medium','low','high','xhigh','minimal','off'].find(e=>efforts.includes(e))
+        if (standard) info.reasoning.defaultEffort=standard
+      }
+      return info
+    })
+  }
+  async function agentRead(signal,force=false) {
+    const deadline=AbortSignal.timeout(25000)
+    try { return await read(signal?AbortSignal.any([signal,deadline]):deadline,force,true) }
+    catch (error) {
+      signal?.throwIfAborted()
+      if (deadline.aborted) throw Error('Каталог субагентов не ответил за 25 секунд. Запрос модели не отправлен.')
+      throw error
+    }
+  }
   const preflight=beforeSend(peer?bridge:undefined,read,checks)
   const available = () => !disposed && !!peer && bridge?.status().state === 'connected'
   function publish(next) {
@@ -153,8 +180,13 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     providerInfo() { return { id: provider, name: 'LLM · Tailscale' } }
     async listModels() {
       try {
-        const models=Array.from((await read()).routes.values(), entry => entry.info)
+        const active=scope.getStore()
+        const catalog=active?await agentRead(active.signal):await read()
+        const models=Array.from(catalog.routes.values(), entry => entry.info)
         try {
+          const types=aliases(catalog)
+          if (active?.discovery && types.length) return types
+          models.push(...types)
           const child=childDefault()
           if (child?.provider===provider && child.model.includes('--agent-effort-') && cache?.routes.has(child.model.split('--agent-effort-')[0])) models.push((await exact(provider,child.model)).info)
         } catch { /* A missing child route must not hide other accounts. */ }
@@ -162,9 +194,17 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       }
       catch { return [] } // An offline gateway must not break other providers' pickers.
     }
-    async resolveModel(route, key, signal) { return (await exact(route, key, signal)).info }
+    async resolveModel(route, key, signal) {
+      if (route===provider && isFamily(key)) {
+        const info=aliases(await agentRead(signal)).find(m=>m.id===key)
+        if (!info) throw Error('Стандартная модель не подтверждена для субагентов этого чата.')
+        return info
+      }
+      return (await exact(route, key, signal)).info
+    }
     async *stream(options) {
       options.signal?.throwIfAborted()
+      if (isFamily(options.model)) throw Error('Model unavailable: для отправки нужен аккаунт родительского чата.')
       const entry = await exact(options.provider, options.model, options.signal,true)
       const projected=projectImages(options.messages)
       if (hasAttachments(projected)) {
@@ -206,8 +246,10 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     }
   }()
   return { adapter, read, available, epoch:()=>bridge?.status().epoch,ensure:preflight.check,recovery:preflight.snapshot,
+    agentRead,withAccount:(key,signal,discovery,next)=>scope.run({key,signal,discovery},next),
+    agentModels:async signal=>modelTypes((await agentRead(signal,true)).rows),
     accountLabel:id=>cache?.rows.find(row=>row.id===id)?.label,
     cachedAccount:key=>available() && epoch===bridge.status().epoch ? cache?.rows.find(r=>r.id===cache.routes.get(key)?.accountId) : undefined,
     cachedRoute:key=>available() && epoch===bridge.status().epoch ? cache?.routes.get(key) : undefined,
-    close() { disposed = true; cache = undefined;preflight.close();pending?.controller.abort(); return bridge?.close() } }
+    close() { disposed = true; cache = undefined;scope.disable();preflight.close();pending?.controller.abort(); return bridge?.close() } }
 }

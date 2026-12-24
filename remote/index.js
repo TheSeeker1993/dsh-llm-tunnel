@@ -70,7 +70,7 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         }
         if (body?.action==='agents') {
           const policy=body.agentPolicy
-          if (policy?.defaultModel!==null || !Array.isArray(policy.allowed) || policy.allowed.length) return json({error:'invalid'},400)
+          if (policy?.defaultModel!==null || !Array.isArray(policy.allowed)) return json({error:'invalid'},400)
           try { return json({agentPolicy:await agents.save(body.agentPolicy,request.signal)}) }
           catch { return json({error:'agentsFailed'},409) }
         }
@@ -98,6 +98,10 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         } catch { return json({ error: 'saveFailed' }, 409) }
       }
       const query = new URL(request.url).searchParams
+      if (query.has('agentModels')) {
+        try {return json({nonce,agentModels:await remote.agentModels(request.signal)})}
+        catch {return json({error:'catalogError'},503)}
+      }
       let accounts, catalogError = false
       if (query.has('accounts') && remote.available()) {
         try { accounts = (await remote.read(request.signal, query.has('refresh'))).rows }
@@ -137,7 +141,8 @@ export async function mount(ctx, config = {}, start) {
   const loadPolicy=()=>agents?.load.get()??defaultLoad
   const bridge = enabled ? await start({ mode: 'remote', peer, loadPolicy }) : undefined
   const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
-    () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options), {LlmError})
+    () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options),
+    {LlmError,allowed:()=>ctx.get('subagentModelSelection')?.allowedRoutes()})
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
   agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined
