@@ -44,17 +44,19 @@ test('allowlist matches exact provider, account, model and context, except impli
   for (const allowed of [[],[pair(b,sol)],[{provider:'other',model:key(a,sol)}],[{provider,model:childKey(key(a,sol),'high')}]]) {
     assert.deepEqual(chooseProfile(a,parent,'low',allowed),expected(a,astra,'low'))
   }
-  assert.deepEqual(chooseProfile(a,parent,'medium',[pair(a,variant)]),expected(a,variant,'medium'))
+  assert.deepEqual(chooseProfile(a,parent,'medium',[pair(a,variant)]),expected(a,astra,'medium'))
+  assert.equal(chooseProfile(a,parent,{model:sol,effort:'medium'},[pair(a,variant)]),undefined)
   assert.deepEqual(chooseProfile(a,parent,'medium',[pair(a,sol)]),expected(a,sol,'medium'))
   assert.equal(chooseProfile(a,parent,'low',null),undefined)
 })
 
-test('same-model context is retained; new routes prefer base over optional context', () => {
+test('only the base model is eligible, including when a parent uses the same model with an override', () => {
   const variant = sol+'--ctx-872k', smaller = sol+'--ctx-272k'
   const [row] = rows(model(variant),model(smaller),model(sol),model(astra))
-  assert.deepEqual(chooseProfile(row,key(row,variant)),expected(row,variant,'high'))
+  assert.deepEqual(chooseProfile(row,key(row,variant)),expected(row,sol,'high'))
+  assert.deepEqual(chooseProfile(row,key(row,smaller)),expected(row,sol,'high'))
   assert.deepEqual(chooseProfile(row,key(row,astra)),expected(row,sol,'high'))
-  assert.deepEqual(chooseProfile(row,key(row,astra),'high',[pair(row,variant),pair(row,smaller)]),expected(row,smaller,'high'))
+  assert.deepEqual(chooseProfile(row,key(row,astra),'high',[pair(row,variant),pair(row,smaller)]),expected(row,astra,'high'))
 })
 
 test('never raises effort or relies on a hidden, unknown or expensive default', () => {
@@ -74,7 +76,8 @@ test('reject unsafe fallback, missing metadata and lookalike names; never mutate
     {...model(sol+'-pro'),name:'GPT-6.2 Sol'},model('gpt-6.3-astra--ctx-9999k'))
   Object.freeze(row.models)
   for (const parent of row.models) {
-    assert.equal(chooseProfile(row,parent.id,'high'),undefined)
+    const own=parent.originalId===sol+'-pro' ? expected(row,parent.originalId,'high') : undefined
+    assert.deepEqual(chooseProfile(row,parent.id,'high'),own)
   }
   const [fallback] = rows(model(terra),model('gpt-6.1-sol'))
   assert.deepEqual(chooseProfile(fallback,key(fallback,terra)),expected(fallback,'gpt-6.1-sol','high'))

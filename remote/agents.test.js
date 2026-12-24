@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { agentPreferences } from './agents.js'
-import { provider, createRemote } from './adapter.js'
+import { provider, createRemote, childKey } from './adapter.js'
 import { settingsRoute } from './index.js'
 
 const local = {provider:'local',model:'keep'}
@@ -25,12 +25,20 @@ async function fixture(initial={}) {
   const pair=(row,i)=>({provider,model:row.models[i].id})
   const sol=pair(b,1),astra=pair(a,0),choice={...sol,reasoningEffort:'high'}
   const save=value=>agents.save({revision:agents.get().revision,...value})
-  return {ctx,table,agents,save,options,bridge,remote,editor,sent,astra,sol,choice}
+  const legacy=policy=>{
+    const {enabled,allowedModels,defaultModel}=initial
+    table.set('routes',JSON.stringify({base:{enabled,allowedModels,defaultModel},policy}))
+    if(policy.defaultModel) options.config.defaultModel={provider,model:childKey(policy.defaultModel.model,policy.defaultModel.reasoningEffort)}
+    if(policy.allowed.length) {
+      options.config.enabled=true;options.config.allowedModels=[...(enabled?allowedModels:[]),...policy.allowed]
+    }
+  }
+  return {ctx,table,agents,legacy,save,options,bridge,remote,editor,sent,astra,sol,choice}
 }
 test('Astra and another independent chat stay distinct alongside 10 Sol high agents', {timeout:3000}, async()=>{
-  const {agents,save,options,remote,table,ctx,astra,sol,choice,sent}=await fixture()
+  const {agents,save,legacy,options,remote,table,ctx,astra,sol,choice,sent}=await fixture()
   const expected={defaultModel:choice,allowed:[astra,sol]}
-  await save(expected)
+  legacy(expected)
   const restored=agentPreferences(ctx,table,remote).get()
   assert.equal(restored.conflict,false);assert.deepEqual(restored,agents.get())
   assert.deepEqual(restored.defaultModel,choice);assert.deepEqual(restored.allowed,[astra,sol])
@@ -50,21 +58,20 @@ test('Astra and another independent chat stay distinct alongside 10 Sol high age
 })
 for (const enabled of [true,false]) test(`preserve native routes and existing enabled=${enabled} after offline removal`,async()=>{
   const initial={enabled,allowedModels:[local],defaultModel:local,other:'unchanged'}
-  const {save,options,choice,sol,bridge}=await fixture(initial)
-  await save({defaultModel:choice,allowed:[sol]})
+  const {save,legacy,options,choice,sol,bridge}=await fixture(initial)
+  legacy({defaultModel:choice,allowed:[sol]})
   assert.deepEqual(options.config.allowedModels,enabled?[local,sol]:[sol])
   bridge.status=()=>({state:'closed'})
-  await save({defaultModel:choice,allowed:[]})
-  assert.equal(options.config.enabled,enabled);assert.deepEqual(options.config.allowedModels,[local])
+  await assert.rejects(save({defaultModel:choice,allowed:[]}))
   await save(clear);assert.deepEqual(options.config,initial)
 })
 test('reject stale changes, wrong peer, unoffered effort and duplicate routes; preserve outside edits',async()=>{
-  const {agents,save,options,sol,choice,remote}=await fixture()
+  const {agents,save,legacy,options,sol,choice,remote}=await fixture()
   const old=agents.get()
   for (const value of [{...clear,allowed:[sol,sol]},{...clear,allowed:[local]},{...clear,defaultModel:{...choice,reasoningEffort:'not-real'}},
     {...clear,defaultModel:{provider,model:'remote-'+'a'.repeat(64)}}]) await assert.rejects(save(value))
   await assert.rejects(remote.adapter.resolveModel(provider,sol.model+'--agent-effort-not-real'))
-  await save({defaultModel:choice,allowed:[sol]});await assert.rejects(agents.save(old))
+  legacy({defaultModel:choice,allowed:[sol]});await assert.rejects(agents.save(old))
   options.config.allowedModels.push(local);options.config.defaultModel=local
   assert.equal(agents.get().conflict,true);await assert.rejects(save({defaultModel:null,allowed:[sol]}))
   await save(clear);assert.deepEqual(options.config,{enabled:true,allowedModels:[local],defaultModel:local})
@@ -84,11 +91,14 @@ test('parallel model checks share a single catalog and cancel independently',asy
 })
 
 test('settings require a nonce and explicit write; report real queue counters',async()=>{
-  const {ctx,agents,bridge,remote,choice,options}=await fixture()
+  const {ctx,agents,bridge,remote,legacy,choice,options}=await fixture()
   const route=settingsRoute(ctx,{},bridge,remote,undefined,agents),url='http://localhost/api/dsh-llm-remote'
   const {nonce,agentPolicy,active,queued,limit}=await (await route.fetch(new Request(url))).json()
   assert.deepEqual([active,queued,limit],[12,3,32]);assert.deepEqual(options.config,{})
   const send=key=>route.fetch(new Request(url,{method:'POST',headers:{'content-type':'application/json','x-llm-remote':key},body:JSON.stringify({action:'agents',agentPolicy:{...agentPolicy,defaultModel:choice}})}))
   assert.equal((await send('bad')).status,403);assert.deepEqual(options.config,{})
-  assert.equal((await send(nonce)).status,200);assert.equal((await send(nonce)).status,409)
+  assert.equal((await send(nonce)).status,400)
+  legacy({defaultModel:choice,allowed:[]})
+  const reset=()=>route.fetch(new Request(url,{method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},body:JSON.stringify({action:'agents',agentPolicy:{revision:agents.get().revision,...clear}})}))
+  assert.equal((await reset()).status,200);assert.equal((await reset()).status,409);assert.deepEqual(options.config,{})
 })

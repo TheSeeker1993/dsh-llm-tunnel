@@ -42,22 +42,9 @@ function undo(current,record) {
   return result
 }
 
-function parse(value) {
-  function route(r,effort=false) {
-    if (r?.provider!==provider || typeof r.model!=='string' || !/^remote-[a-f0-9]{64}$/.test(r.model)) fail()
-    if (effort && r.reasoningEffort!=null) {
-      if (typeof r.reasoningEffort!=='string'|| !/^[a-zA-Z0-9_-]{1,64}$/.test(r.reasoningEffort)) fail()
-      return {...pair(r),reasoningEffort:r.reasoningEffort}
-    }
-    return pair(r)
-  }
-  if (!Array.isArray(value.allowed)||value.allowed.length>64) fail()
-  const allowed=value.allowed.map(r=>route(r))
-  if (new Set(allowed.map(r=>r.model)).size!==allowed.length) fail()
-  return {defaultModel:value.defaultModel===null?null:route(value.defaultModel,true),allowed}
-}
-
-export function agentPreferences(ctx,table,remote) {
+// Old releases could merge a global list into DSH. Keep only the explicit
+// undo operation; the new client must never install global agent defaults.
+export function agentPreferences(ctx,table) {
   let busy=false
   function snapshot() {
     const editor=ctx.get('configEditor')
@@ -77,20 +64,9 @@ export function agentPreferences(ctx,table,remote) {
     busy=true
     try {
       const {entry,editor,current,record,view}=snapshot()
-      if (!value || value.revision!==view.revision) fail()
-      const policy=parse(value), clearing=!policy.defaultModel && !policy.allowed.length
-      if (view.conflict && !clearing) fail()
-      const additions=policy.allowed.filter(r=>!includes(view.allowed,r))
-      if (policy.defaultModel && !same(policy.defaultModel,view.defaultModel)) additions.push(policy.defaultModel)
-      if (additions.length) {
-        const {routes}=await remote.read(signal)
-        for (const r of additions) {
-          const route=routes.get(r.model)
-          if (!route || (r.reasoningEffort && !route.info.reasoning?.efforts.some(e=>e.id===r.reasoningEffort))) fail()
-        }
-      }
+      if (!record || value?.revision!==view.revision || value.defaultModel!==null || !Array.isArray(value.allowed) || value.allowed.length) fail()
       signal?.throwIfAborted()
-      const base=undo(current,record),next=merge(base,policy),after=clearing?null:{base,policy}
+      const next=native(undo(current,record)),after=null
       if (!same(next,current)) {
         await table.put('routes',JSON.stringify({pending:true,before:record,after,next}))
         await editor.edit(entry,raw=>{
@@ -139,5 +115,6 @@ export async function installAgentPreferences(ctx,remote) {
   const db=await ctx.storageDomain.open(defineDomain({name:'llm_remote_agents',version:1,tables:{preferences:domainTable(z.string())}}))
   ctx.effect(()=>()=>db.close(),'LLM remote: subagent choices')
   const table=db.table('preferences')
-  return {...agentPreferences(ctx,table,remote),routing:chatRouting(ctx,table,remote),load:loadPreferences(table)}
+  chatRouting(ctx,remote)
+  return {...agentPreferences(ctx,table),load:loadPreferences(table)}
 }

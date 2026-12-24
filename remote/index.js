@@ -68,13 +68,9 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
             return json({loadPolicy})
           } catch { return json({error:'loadFailed'},409) }
         }
-        if (body?.action==='autoAgents' || body?.action==='ticket') {
-          try {
-            if (body.action==='autoAgents') return json({autoAgents:await agents.routing.setEnabled(body.enabled)})
-            return json({ticket:await agents.routing.issue(body,request.signal)})
-          } catch { return json({error:'agentsFailed'},409) }
-        }
         if (body?.action==='agents') {
+          const policy=body.agentPolicy
+          if (policy?.defaultModel!==null || !Array.isArray(policy.allowed) || policy.allowed.length) return json({error:'invalid'},400)
           try { return json({agentPolicy:await agents.save(body.agentPolicy,request.signal)}) }
           catch { return json({error:'agentsFailed'},409) }
         }
@@ -111,8 +107,8 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
         restarts,restartAt,recovery:remote.recovery?.()??null,
         loadPolicy:agents?.load?.get()??defaultLoad, lanes:lanes??[],
-        message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null, autoAgents:agents?.routing?.enabled()??false,
-        ticket:agents?.routing?.ticket(query.get('sessionId'))??null, accounts: state === 'connected' ? accounts : undefined, catalogError })
+        message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null,
+        accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
   }
 }

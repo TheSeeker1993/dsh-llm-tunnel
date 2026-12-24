@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createProviders } from './providers.js'
+import { localAgents } from './local-agents.js'
+import { readFile } from 'node:fs/promises'
 
 const chat = 'chatgpt-session'
 const options = { model: 'm', messages: [] }
@@ -69,10 +71,10 @@ test('catalog projects public metadata only, never selects, tolerates missing qu
   const models = [{ id: 'm', name: 'Model', context: { contextWindow: 123 },
     reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' } }]
   assert.deepEqual(await f.catalog(), [
-    { id: 'chatgpt:a', provider: chat, label: 'a', models, plan: 'plus', limits: [
+    { id: 'chatgpt:a', provider: chat, label: 'a', models, agentCatalog:null, plan: 'plus', limits: [
       { label: '5h', remaining: 77, resetAt: 2000000000000 }, { label: '7d', remaining: 0, resetAt: 2000000000100 },
     ] },
-    { id: 'chatgpt:b', provider: chat, label: 'b', models },
+    { id: 'chatgpt:b', provider: chat, label: 'b', models, agentCatalog:null },
   ])
   assert.deepEqual(f.queries, [chat])
   assert.equal(f.writes.length, 0)
@@ -152,6 +154,8 @@ test('per-account reports filter advanced efforts and contexts, and preserve ima
   assert.deepEqual(a.models[2].inputModalities,['text','image'])
   assert.deepEqual(a.models[2].reasoning.efforts.map(e=>e.id),['low','max','ultra','persistent'])
   assert.deepEqual(b.models[1].reasoning.efforts.map(e=>e.id),['low','max'])
+  assert.deepEqual(a.agentCatalog,[{id:base,efforts:['low','max','ultra','persistent']}])
+  assert.deepEqual(b.agentCatalog,[{id:base,efforts:['low','max']}])
   assert.equal(a.models[2].context.contextWindow,872000)
   const call = (sessionId,reasoningEffort='persistent')=>collect(f.stream('chatgpt:a',{...options,model:large,reasoningEffort,sessionId}))
   for (const id of ['a','b','a']) await call(id.repeat(64))
@@ -162,6 +166,80 @@ test('per-account reports filter advanced efforts and contexts, and preserve ima
   await call('unused','ultra');assert.equal(f.calls[3].reasoningEffort,'ultra')
   f.llm.prepareCall = async config=>({config:{...config,reasoningEffort:'low'}})
   await assert.rejects(call('a'.repeat(64)))
+})
+
+test('independent agents see only the standard visible model and levels confirmed for their account',async()=>{
+  const sol='gpt-6.2-sol', terra='gpt-6.1-terra'
+  const row={id:sol,registration:'known',visibility:'list',contextWindow:500000,reasoningLevels:['medium','private']}
+  let error
+  const f=fixture([],{report:id=>error?{error}:{models:[row,{...row,id:terra,visibility:'hide'},...(id==='b'?[row]:[])]}})
+  f.llm.listModels=async provider=>[sol,sol+'--ctx-272k',terra].map(id=>({provider,id,name:id}))
+  f.llm.resolveModelInfo=async (provider,id)=>({provider,id,context:{contextWindow:id.endsWith('272k')?272000:500000},
+    reasoning:{efforts:['medium','high'].map(id=>({id,name:id}))}})
+  const [a,b]=await f.catalog()
+  assert.deepEqual(a.agentCatalog,[{id:sol,efforts:['medium']}]);assert.deepEqual(b.agentCatalog,[])
+  assert.equal(a.models.length,3);assert.equal(a.models[1].context.contextWindow,272000)
+  error='CATALOG_NETWORK';assert.equal((await f.catalog())[0].agentCatalog,null)
+  error='CATALOG_AUTH_REJECTED';assert.deepEqual((await f.catalog())[0].agentCatalog,[])
+})
+
+test('gateway and client use the same delegation policy',async()=>{
+  for (const file of ['routing.js','profiles.js']) {
+    const text=async path=>(await readFile(new URL(path,import.meta.url),'utf8')).replaceAll('\r\n','\n')
+    assert.equal(await text(file),await text('../remote/'+file))
+  }
+})
+
+test('cancellation stops local catalog recovery; auth failures are not retried',async()=>{
+  let calls=0
+  const c=new AbortController()
+  const f=fixture([],{report:id=>{
+    calls++
+    if (id==='a') c.abort()
+    return {error:id==='a'?'CATALOG_NETWORK':'CATALOG_AUTH_REJECTED'}
+  }})
+  await assert.rejects(f.localProfiles('a',c.signal),{name:'AbortError'})
+  await assert.rejects(f.localProfiles('b'),/каталог/)
+  assert.equal(calls,2);assert.equal(f.writes.length+f.calls.length,0)
+})
+
+test('local workers use the native standard model and exact depth, never create gateway bindings',async()=>{
+  const sol='gpt-6.2-sol', small=sol+'--ctx-272k', astra='gpt-6.3-astra'
+  const f=fixture([],{report:id=>({models:[sol,astra].map(model=>({id:model,registration:'known',visibility:'list',
+    contextWindow:model===sol?500000:272000,reasoningLevels:id==='a'?['low','medium','high']:['low','high']}))})})
+  f.llm.listModels=async provider=>[small,sol,astra].map(id=>({provider,id,name:id}))
+  f.llm.resolveModelInfo=async (provider,id)=>({provider,id,context:{contextWindow:id===sol?500000:272000},
+    reasoning:{efforts:['low','medium','high'].map(id=>({id,name:id})),defaultEffort:'high'}})
+  const hooks={},parents=new Map(),settings={}
+  const services={agents:parents,systemPrompt:{section:s=>{hooks.prompt=s.text}},subagentModelSelection:{allowedRoutes:()=>settings.allowed}}
+  const ctx={get:key=>services[key],effect:f=>f(),on:(k,f)=>hooks[k]=f,llm:{resolveCallConfig:async route=>route}}
+  localAgents(ctx,f)
+  const route=(model,reasoningEffort)=>({provider:chat,model,reasoningEffort})
+  const make=(id,model,account)=>{
+    const p={id,session:{id},model:{current:()=>route(model,'high')}}
+    parents.set(id,p);f.bindings.set(id,account);return p
+  }
+  const a=make('work-a',small,'a'),b=make('work-b',astra,'b')
+  const launch=async (parent,tag,kind='spawn')=>{
+    let chosen
+    const child={id:'worker-'+parent.id,model:{current:parent.model.current,select:v=>{chosen=v}},session:{firstLiveSeq:0,
+      header:{origin:'subagent',parentSession:parent.id},ownEvents:()=>[{type:'subagent/descriptor',data:{mode:'continuable',provider:kind}}]}}
+    await hooks['tools/execute']({name:'subagent',agent:parent,arguments:{description:`[${tag}] test`}},()=>hooks['agent/created']({agent:child,source:'startup'}))
+    return chosen
+  }
+  assert.match(hooks.prompt({session:a.session}),/gpt-6.2-sol:medium/)
+  assert.deepEqual(await Promise.all([launch(a,sol+':medium'),launch(b,sol+':low')]),[route(sol,'medium'),route(sol,'low')])
+  assert.deepEqual(a.model.current(),route(small,'high'))
+  assert.match(hooks.prompt({session:a.session}),/500000 tokens: low,medium,high/)
+  assert.doesNotMatch(hooks.prompt({session:b.session}),/500000 tokens: low,medium/)
+  await assert.rejects(launch(b,sol+':medium'),/отменён/)
+  await assert.rejects(launch(a,small+':medium'),/отменён/)
+  assert.equal(await launch(a,sol+':medium','fork'),undefined)
+  settings.allowed=[route(small,'medium')];await assert.rejects(launch(a,sol+':medium'),/отменён/)
+  settings.allowed=undefined;f.bindings.set('worker-work-a','b');await assert.rejects(launch(a,sol+':medium'),/отменён/)
+  f.bindings.delete('worker-work-a');ctx.llm.resolveCallConfig=async r=>{f.bindings.set(a.id,'b');return r}
+  await assert.rejects(launch(a,sol+':medium'),/отменён/)
+  assert.equal(f.writes.length+f.calls.length,0)
 })
 
 function resetFixture() {

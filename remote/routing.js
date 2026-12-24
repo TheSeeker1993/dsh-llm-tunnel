@@ -1,85 +1,53 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { provider } from './adapter.js'
-import { chooseProfile, safeSelection } from './profiles.js'
+import { agentModels, chooseProfile, guidance, selection, standardId } from './profiles.js'
 
 const base = key => key?.split('--agent-effort-')[0]
 const same = (a,b) => a?.provider===b?.provider && a?.model===b?.model
 const matches = (a,b) => same(a,b) && a?.reasoningEffort===b?.reasoningEffort
-const permits = (list,key) => list===undefined || list.some(r=>r.provider===provider && r.model===key)
-const deny = () => { throw Error('Запуск отменён: проверьте аккаунт чата, разрешённые модели и уровень. Для другого аккаунта или дорогого режима нужно разовое назначение в чате.') }
-const guidance = 'For independent subagent calls, stay on this chat’s account. Omit provider, model and reasoning_effort. Prefix the tool description with one task profile: [low] lookup, [medium] analysis, [high] implementation, [xhigh] architecture, [diagnostic] difficult debugging. The host chooses available Sol levels or Astra high for diagnostics. Never retry on another account. Only the user can authorize a one-time exception in the model picker.'
+const deny = () => { throw Error('Запуск отменён: проверьте аккаунт чата, стандартную модель, уровень и разрешения субагентов DSH. Другой аккаунт или размер контекста не выбран.') }
 
-export function chatRouting(ctx,table,remote) {
-  const calls=new AsyncLocalStorage(), grants=new Map()
-  let writing=false, revision=0, lastExpiry=0
-  const enabled=()=>table.get('autoAgents')!=='off'
+// Read only the native tool's short description, never the task body, tool
+// results, or the user's text. A precise request never silently downgrades.
+function profileFor(text,models) {
+  const tag=/^\s*\[([^\]]+)\]/.exec(text)?.[1]
+  if (!tag) {
+    if (/^\s*\[gpt-/i.test(text)) deny()
+    return 'high'
+  }
+  if (/^(low|medium|high|xhigh|diagnostic)$/i.test(tag)) return tag.toLowerCase()
+  const [model,effort,...extra]=tag.split(':')
+  if (!/^gpt-/i.test(model) && !models.some(m=>m.originalId===model) && !/^(low|medium|high|xhigh|max|ultra|persistent)$/i.test(effort)) return 'high'
+  if (!model || effort==='' || extra.length) deny()
+  return {model,effort}
+}
+
+export function chatRouting(ctx,remote) {
+  installRouting(ctx,{
+    provider:'llm-remote',name:'llm-remote-subagent-routing',
+    cached:(_,key)=>remote.cachedAccount(key),
+    async prepare(parent,key,signal) {
+      const {rows,routes}=await remote.ensure(key,signal,false,true)
+      const epoch=remote.epoch(), entry=routes.get(key)
+      if (!entry) deny()
+      if (entry.upstream!=='chatgpt-session') return
+      return {row:rows.find(r=>r.id===entry.accountId),
+        confirm:()=>epoch===remote.epoch() && remote.available() ? remote.cachedAccount(key) : undefined}
+    },
+  })
+}
+
+export function installRouting(ctx,{provider,name,prepare,cached,coldHint=''}) {
+  const calls=new AsyncLocalStorage()
   const live=id=>ctx.get('agents')?.get(id)
   const allowed=()=>ctx.get('subagentModelSelection')?.allowedRoutes()
-  const current=id=>live(id)?.model.current()
-  const validParent=(id,key)=>same(current(id),{provider,model:key})
-  function unchanged(parent,seq) {
-    // A → B → A between two polls must also invalidate the approval.
-    const session=parent.session
-    return session.seq>=seq && !session.snapshotEvents(seq).some(e=>e.type==='model/selection')
-  }
-  async function setEnabled(value) {
-    if (writing || typeof value!=='boolean') deny()
-    writing=true
-    try {
-      await table.put('autoAgents',value?'on':'off')
-      revision++; grants.clear()
-      return enabled()
-    } finally { writing=false }
-  }
-  function ticket(id) {
-    const grant=grants.get(id)
-    if (!grant) return null
-    const {value,epoch}=grant
-    if (!enabled() || !remote.available() || epoch!==remote.epoch() || Date.now()>=value.expiresAt || !validParent(id,value.parentModel) ||
-        grant.parent!==live(id) || !unchanged(grant.parent,grant.seq)) {
-      grants.delete(id); return null
-    }
-    return value
-  }
-  async function issue({sessionId:id,parentModel,model,reasoningEffort,expiresAt},signal) {
-    if (typeof id!=='string' || !id || id.length>512) deny()
-    if (model===null) {
-      if (!ticket(id) || ticket(id)?.expiresAt!==expiresAt) deny()
-      grants.delete(id); return null
-    }
-    const epoch=remote.epoch(), stamp=revision
-    if (!enabled() || !validParent(id,parentModel) || ticket(id)) deny()
-    const parent=live(id), seq=parent.session.seq
-    const {routes}=await remote.read(signal)
-    const target=routes.get(model)
-    if (routes.get(base(parentModel))?.upstream!=='chatgpt-session' || target?.upstream!=='chatgpt-session') deny()
-    const reasoning=target.info.reasoning
-    const effort=reasoningEffort
-    if (!effort || !reasoning?.efforts.some(e=>e.id===effort)) deny()
-    await ctx.llm.resolveCallConfig({provider,model,reasoningEffort:effort},signal)
-    signal?.throwIfAborted()
-    for (const key of grants.keys()) ticket(key)
-    if (writing || stamp!==revision || !enabled() || !remote.available() || epoch!==remote.epoch() || !validParent(id,parentModel) ||
-        parent!==live(id) || !unchanged(parent,seq) || !permits(allowed(),model) || grants.has(id) || grants.size>=128) deny()
-    lastExpiry=Math.max(Date.now()+120000,lastExpiry+1)
-    const value={sessionId:id,parentModel,model,reasoningEffort:effort,expiresAt:lastExpiry}
-    grants.set(id,{value,epoch,parent,seq})
-    return value
-  }
-
-  // Capture the validated native tool call, not free-form user or file text.
-  // Do not edit its arguments or bypass the built-in preflight and limits.
+  let disposed=false
   ctx.on('tools/execute',async (exec,next)=>{
-    if (exec.name!=='subagent' || !enabled() || !exec.agent) return calls.run(null,next)
+    if (exec.name!=='subagent' || !exec.agent) return calls.run(null,next)
     const parent=exec.agent, route=parent.model.current()
     if (route?.provider!==provider) return calls.run(null,next)
     const args=exec.arguments
     const explicit=!!(args.provider || args.model || args.reasoning_effort)
-    const profile=/^\s*\[(low|medium|high|xhigh|diagnostic)\]/i.exec(args.description)?.[1].toLowerCase() ?? 'high'
-    const grant=ticket(parent.id)
-    // Reserve synchronously so concurrent calls cannot race for one exception.
-    if (grant) grants.delete(parent.id)
-    const scope={parent,seq:parent.session.seq,route,explicit,profile,grant,epoch:remote.epoch(),revision,live:true,used:false}
+    const scope={parent,route,seq:parent.session.seq,explicit,description:args.description,live:true,used:false}
     try { return await calls.run(scope,next) }
     finally { scope.live=false;scope.parent=null }
   })
@@ -89,53 +57,48 @@ export function chatRouting(ctx,table,remote) {
     if (source!=='startup' || h.origin!=='subagent' || h.isSeeded || session.firstLiveSeq!==0) return
     const desc=session.ownEvents().find(e=>e.type==='subagent/descriptor')?.data
     if (desc?.provider!=='spawn' || desc.mode!=='continuable') return
-    const parent=live(h.parentSession), scope=calls.getStore()
-    const call=scope?.live && !scope.used && scope.parent?.id===h.parentSession ? scope : null
+    const parent=live(h.parentSession), call=calls.getStore()
     if (call) {
+      if (!call.live || call.used || !parent || call.parent!==parent || !same(parent.model.current(),call.route)) deny()
       call.used=true
-      if (parent!==call.parent || !same(parent.model.current(),call.route) || call.revision!==revision || (call.grant && call.epoch!==remote.epoch())) deny()
     }
     const route=parent?.model.current()
-    if (!enabled() || route?.provider!==provider) return
-    const initial=agent.model.current(), key=base(route.model), stamp=revision
-    const {rows,routes}=await remote.ensure(key,signal)
-    const epoch=remote.epoch()
-    if (call?.grant && call.epoch!==epoch) deny()
-    const entry=routes.get(key)
-    if (!entry) deny()
-    if (entry.upstream!=='chatgpt-session') return
-    const row=rows.find(r=>r.id===entry.accountId)
-    const grant=call?.grant
+    if (route?.provider!==provider) return
+    const initial=agent.model.current(), key=base(route.model), seq=call?.seq??parent.session.seq
+    const prepared=await prepare(parent,key,signal)
+    if (!prepared) return
+    const {row,confirm}=prepared
+    const policy=allowed(), models=agentModels(row,key,policy)
     let choice
-    if (grant) {
-      if (grant.parentModel!==route.model || grant.expiresAt<=Date.now() || routes.get(grant.model)?.upstream!=='chatgpt-session') deny()
-      choice={provider,model:grant.model,reasoningEffort:grant.reasoningEffort}
-    } else if (call && !call.explicit) {
-      choice=chooseProfile(row,key,call.profile,allowed())
+    if (call && !call.explicit) {
+      choice=chooseProfile(row,key,profileFor(call.description,models),policy)
     } else {
-      // Programmatic spawns (including workflow) have no tool marker. Never
-      // give them a grant or silently redirect their chosen route.
+      // Explicit native routes have already passed DSH's own checks. Verify
+      // their account before looking up the standard ID, then check it too.
       if (initial?.provider!==provider) deny()
-      const model=row.models.find(m=>m.id===base(initial.model))
-      const effort=initial.reasoningEffort ?? initial.model.split('--agent-effort-')[1] ?? model?.reasoning?.defaultEffort
-      if (!safeSelection(model,effort)) deny()
-      choice={...initial,reasoningEffort:effort}
+      const target=row?.models.find(m=>m.id===base(initial.model))
+      if (!target) deny()
+      const effort=initial.reasoningEffort??initial.model.split('--agent-effort-')[1]
+      choice=selection(models.find(m=>m.originalId===standardId(target.originalId)),effort)
     }
     if (!choice) deny()
     const resolved=await ctx.llm.resolveCallConfig(choice,signal)
     signal?.throwIfAborted()
-    const inherited=!grant && !call?.explicit && same(choice,route)
-    if (!matches(resolved,choice) || !matches(agent.model.current(),initial) || !same(parent.model.current(),route) ||
-        epoch!==remote.epoch() || !remote.available() || stamp!==revision || !enabled() ||
-        (grant && (grant.expiresAt<=Date.now() || !unchanged(parent,call.seq))) || (!inherited && !permits(allowed(),choice.model))) deny()
+    const fresh=await confirm(agent,signal)
+    signal?.throwIfAborted()
+    const confirmed=agentModels(fresh,key,allowed()).find(m=>m.id===choice.model)
+    if (disposed || !confirmed || !matches(selection(confirmed,choice.reasoningEffort),choice) ||
+        !matches(resolved,choice) || !matches(agent.model.current(),initial) || !same(parent.model.current(),route) ||
+        parent!==live(h.parentSession) || fresh?.id!==row.id ||
+        (seq!==undefined && parent.session.snapshotEvents(seq).some(e=>e.type==='model/selection'))) deny()
     agent.model.select(choice)
   })
-  ctx.get('systemPrompt')?.section({name:'llm-remote-subagent-routing',order:510,interpolate:false,text:({session})=>{
-    if (!session || !enabled()) return ''
-    const route=current(session.id)
-    return route?.provider===provider && remote.cachedRoute(base(route.model))?.upstream==='chatgpt-session' ? guidance : ''
+  ctx.get('systemPrompt')?.section({name,order:510,interpolate:false,text:({session})=>{
+    const parent=session && live(session.id), route=parent?.model.current()
+    if (route?.provider!==provider) return ''
+    const key=base(route.model), row=cached(parent,key)
+    if (row?.provider!=='chatgpt-session') return coldHint
+    try {return guidance(agentModels(row,key,allowed()))} catch {return guidance([])}
   }})
-  ctx.on('agent/disposed',({agent})=>{grants.delete(agent.id)})
-  ctx.effect(()=>()=>{revision++;grants.clear();calls.disable()},'LLM remote: scoped delegation')
-  return {enabled,setEnabled,ticket,issue}
+  ctx.effect(()=>()=>{disposed=true;calls.disable()},name)
 }

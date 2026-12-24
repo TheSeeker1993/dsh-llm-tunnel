@@ -4,8 +4,13 @@ import { chatRouting } from './routing.js'
 import { createRemote,provider } from './adapter.js'
 import { settingsRoute } from './index.js'
 
-const account=id=>({id,provider:'chatgpt-session',label:'Same',models:['gpt-6.3-astra','gpt-6.2-sol'].map(id=>({id,name:id,
-  reasoning:{efforts:['low','medium','high','xhigh','persistent'].map(id=>({id,name:id})),defaultEffort:'high'}}))})
+const sol='gpt-6.2-sol', astra='gpt-6.3-astra', extra='gpt-6.1-terra'
+const levels=['low','medium','high','xhigh','max','ultra','persistent']
+const account=id=>({id,provider:'chatgpt-session',label:'Private label',
+  agentCatalog:[{id:astra,efforts:levels},{id:sol,efforts:levels.slice(0,-1)},...(id==='A'?[{id:extra,efforts:['medium','high']}]:[])],
+  models:[astra,sol,sol+'--ctx-272k',sol+'--ctx-872k',extra,'gpt-unconfirmed'].map(id=>({id,name:id,
+    context:{contextWindow:id===astra||id.endsWith('272k')?272000:id.endsWith('872k')?872000:500000},
+    reasoning:{efforts:levels.map(id=>({id,name:id})),defaultEffort:'high'}}))})
 const pair=(model,reasoningEffort='high')=>({provider,model,reasoningEffort})
 function makeAgent(id,initial,parentSession,kind='spawn') {
   const events=parentSession?[{type:'subagent/descriptor',data:{mode:'continuable',provider:kind}}]:[]
@@ -15,7 +20,9 @@ function makeAgent(id,initial,parentSession,kind='spawn') {
   return {id,session,model:{current:()=>({...value}),select(next){value=next;events.push({type:'model/selection',data:next})}}}
 }
 async function setup() {
-  const state={epoch:1,state:'connected'},bridge={status:()=>state,catalog:async()=>['A','B'].map(account)}
+  const state={epoch:1,state:'connected'},sent=[]
+  const bridge={status:()=>state,catalog:async()=>['A','B'].map(account),
+    async *stream(id,o){sent.push([id,o.model,o.reasoningEffort]);yield {type:'finish',reason:{kind:'stop'}}}}
   const remote=createRemote(class {},bridge,'100.64.1.1',()=>{},undefined,undefined,{attempts:0})
   const [a,b]=(await remote.read()).rows.map(r=>r.models.map(m=>m.id))
   const A=makeAgent('chat-A',pair(a[0],'persistent')),B=makeAgent('chat-B',pair(b[0]))
@@ -24,10 +31,9 @@ async function setup() {
   const ctx={fiber:{},get:k=>services[k],on:(k,f)=>hooks[k]=f,effect:f=>f(),llm:{async resolveCallConfig(route){
     await remote.adapter.resolveModel(route.provider,route.model);return route
   }}}
-  const db=new Map();db.put=db.set.bind(db)
-  const routing=chatRouting(ctx,db,remote)
-  const api=settingsRoute(ctx,{},bridge,remote,null,{get:()=>null,routing})
-  const request=async (id,body,nonce)=>api.fetch(new Request('http://localhost/api/dsh-llm-remote?sessionId='+id,body?{
+  chatRouting(ctx,remote)
+  const api=settingsRoute(ctx,{},bridge,remote,null,{get:()=>null})
+  const request=async (body,nonce)=>api.fetch(new Request('http://localhost/api/dsh-llm-remote',body?{
     method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},body:JSON.stringify(body)}:{}))
   async function spawn(parent,description='task',initial=pair(b[1],'persistent'),options={}) {
     const child=makeAgent('child',initial,parent.id,options.kind)
@@ -38,67 +44,81 @@ async function setup() {
     }
     return hooks['tools/execute']({name:options.tool??'subagent',agent:parent,arguments:{description,...options.args}},run)
   }
-  const ticket={action:'ticket',sessionId:A.id,parentModel:a[0],model:b[1],reasoningEffort:'persistent'}
-  return {a,b,A,B,remote,spawn,routing,ticket,request,hooks,state,ctx}
+  return {a,b,A,B,remote,spawn,request,hooks,state,ctx,sent,bridge}
 }
-test('two chats choose four Sol levels and Astra independently, ignoring a global persistent default',async()=>{
-  const {a,b,A,B,spawn,routing,hooks}=await setup()
-  assert.ok(routing.enabled());assert.match(hooks.prompt({session:A.session}),/\[diagnostic\]/)
-  const tasks=['low','medium','high','xhigh','diagnostic']
-  const routes=await Promise.all([A,B].flatMap(parent=>tasks.map(level=>spawn(parent,`[${level}] work`))))
-  assert.deepEqual(routes,[a,b].flatMap(keys=>tasks.map(level=>level==='diagnostic'?pair(keys[0]):pair(keys[1],level))))
-  assert.deepEqual(await spawn(A,'[persistent] unrelated'),pair(a[1]))
-  assert.deepEqual(A.model.current(),pair(a[0],'persistent'))
-  assert.deepEqual(B.model.current(),pair(b[0]))
-})
-test('native explicit and workflow routes cannot leak to a different account or request persistent',async()=>{
-  const {a,b,A,spawn,state}=await setup()
-  for (const options of [{args:pair(b[1])},{tool:'workflow'}]) {
-    await assert.rejects(spawn(A,'task',pair(b[1]),options),/отменён/)
-    await assert.rejects(spawn(A,'task',pair(a[0],'persistent'),options),/отменён/)
-    await assert.rejects(spawn(A,'task',{provider:'local',model:'sol'},options),/отменён/)
-    assert.deepEqual(await spawn(A,'task',pair(a[1],'medium'),options),pair(a[1],'medium'))
+
+test('parent using Sol 272K or 872K does not leak its window to Sol medium; actual dispatch uses the bare id',async()=>{
+  const {a,A,spawn,remote,sent}=await setup()
+  for(const key of [a[2],a[3],a[0]]) {
+    A.model.select(pair(key))
+    for (const tag of ['[gpt-6.2-sol:medium] work','[medium] check']) {
+      const route=await spawn(A,tag)
+      assert.deepEqual(route,pair(a[1],'medium'))
+      const m=await remote.adapter.resolveModel(provider,route.model)
+      assert.equal(m.context.contextWindow,500000)
+      await Array.fromAsync(remote.adapter.stream({...route,messages:[]}))
+      assert.deepEqual(sent.at(-1),['A',sol,'medium'])
+    }
+    assert.deepEqual(A.model.current(),pair(key))
   }
-  state.allowed=[pair(b[1])]
-  assert.deepEqual(await spawn(A),pair(a[0]))
-  await assert.rejects(spawn(A,'task',pair(a[1]),{args:pair(a[1])}),/отменён/)
 })
-test('ticket bound to chat, consumed once under parallel dispatch and protected by nonce',async()=>{
-  const {a,b,A,B,ticket,spawn,request,routing}=await setup()
-  const {nonce}=await (await request(A.id)).json()
-  assert.equal((await request(A.id,ticket,'stale')).status,403)
-  assert.equal((await request(A.id,{...ticket,reasoningEffort:null},nonce)).status,409)
-  assert.equal((await request(A.id,ticket,nonce)).status,200)
-  assert.equal((await request(A.id,ticket,nonce)).status,409)
-  assert.equal((await (await request(B.id)).json()).ticket,null)
-  assert.deepEqual(await spawn(B),pair(b[1]))
-  assert.deepEqual(await spawn(A,'task',pair(a[0]),{tool:'workflow'}),pair(a[0]))
-  assert.ok(routing.ticket(A.id))
-  const result=await Promise.all(Array.from({length:10},()=>spawn(A)))
-  assert.deepEqual(result,[pair(b[1],'persistent'),...Array(9).fill(pair(a[1]))]);assert.equal(routing.ticket(A.id),null)
+test('account prompt lists only confirmed native IDs and supported levels; no private data or other accounts',async()=>{
+  const {A,B,a,hooks,state}=await setup()
+  const text=hooks.prompt({session:A.session})
+  assert.match(text,/gpt-6.2-sol 500000 tokens: low,medium,high,xhigh,max,ultra/)
+  assert.match(text,/gpt-6.1-terra 500000 tokens: medium,high/)
+  assert.doesNotMatch(text,/Private|--ctx-|gpt-unconfirmed|remote-[a-f0-9]{64}/)
+  assert.doesNotMatch(hooks.prompt({session:B.session}),/terra/)
+  state.allowed=[pair(a[2])];assert.doesNotMatch(hooks.prompt({session:A.session}),/gpt-6.2-sol/)
 })
-test('revoke, expiry, model round trip and reconnect invalidate grants; allowlists enforced twice',async t=>{
-  t.mock.timers.enable({apis:['Date'],now:1000000})
-  const {A,a,b,routing,state,ticket,spawn}=await setup()
-  state.allowed=[pair(a[0])];await assert.rejects(routing.issue(ticket))
-  state.allowed=undefined
-  const {expiresAt}=await routing.issue(ticket)
-  await assert.rejects(routing.issue({...ticket,model:null,expiresAt:expiresAt-1}))
-  assert.equal(await routing.issue({...ticket,model:null,expiresAt}),null)
-  await routing.issue(ticket);t.mock.timers.tick(120001);assert.equal(routing.ticket(A.id),null)
-  await routing.issue(ticket);A.model.select(pair(b[0]));A.model.select(pair(a[0]));assert.equal(routing.ticket(A.id),null)
-  await routing.issue(ticket);state.epoch++;assert.equal(routing.ticket(A.id),null)
-  await routing.issue(ticket);state.allowed=[pair(a[0])];await assert.rejects(spawn(A),/отменён/)
-  assert.equal(routing.ticket(A.id),null)
+test('concurrent launches use independent model and depth selections, without tickets or a global default',async()=>{
+  const {a,b,A,B,spawn}=await setup()
+  const routes=await Promise.all([A,B].flatMap(parent=>levels.map(level=>spawn(parent,`[${astra}:${level}] work`))))
+  assert.deepEqual(routes,[a,b].flatMap(keys=>levels.map(level=>pair(keys[0],level))))
+  assert.deepEqual(await spawn(A,'[diagnostic] work'),pair(a[0]))
+  assert.deepEqual(await spawn(A,`[${extra}:medium] work`),pair(a[4],'medium'))
+  assert.deepEqual(await spawn(A,'unmarked'),pair(a[1]))
+  assert.deepEqual(await spawn(A,'[QA:UE] geometry'),pair(a[1]))
+  for(const tag of [`[${sol}:persistent]`,`[${extra}:max]`,`[${sol}--ctx-272k:low]`,'[gpt-unconfirmed]','[gpt-unknown:medium]']) {
+    await assert.rejects(spawn(A,tag),/отменён/)
+  }
+  await assert.rejects(spawn(B,`[${extra}:medium]`),/отменён/)
 })
-test('no change for resume, fork, local chat or opt-out; failure stops instead of falling back',async()=>{
-  const {a,b,A,spawn,state,routing,hooks}=await setup()
+test('native explicit and workflow routes cannot leak to a different account; effort is preserved',async()=>{
+  const {a,b,A,spawn,state}=await setup()
+  for (const options of [{args:pair(a[1])},{tool:'workflow'}]) {
+    await assert.rejects(spawn(A,'task',pair(b[1]),options),/отменён/)
+    await assert.rejects(spawn(A,'task',{provider:'local',model:'sol'},options),/отменён/)
+    assert.deepEqual(await spawn(A,'task',pair(a[2],'medium'),options),pair(a[1],'medium'))
+    assert.deepEqual(await spawn(A,'task',pair(a[0],'persistent'),options),pair(a[0],'persistent'))
+  }
+  state.allowed=[pair(a[2])]
+  await assert.rejects(spawn(A,`[${sol}:medium]`),/отменён/)
+  await assert.rejects(spawn(A,'task',pair(a[2]),{args:pair(a[2])}),/отменён/)
+})
+test('legacy ticket, toggle and write actions cannot redirect the next child',async()=>{
+  const {a,b,A,spawn,request}=await setup()
+  const data=await (await request()).json()
+  assert.ok(!('autoAgents' in data || 'ticket' in data))
+  for (const action of ['ticket','autoAgents','agents']) {
+    assert.equal((await request({action,sessionId:A.id,model:b[1]},data.nonce)).status,400)
+  }
+  assert.deepEqual(await spawn(A),pair(a[1]))
+})
+test('no change for resume, fork or local chat; loss of authorization or connection stops startup',async()=>{
+  const {a,b,A,spawn,state,ctx}=await setup()
   const native=pair(b[1])
   for (const options of [{kind:'fork',tool:'subagent_fork'},{source:'resume'}]) assert.deepEqual(await spawn(A,'task',native,options),native)
   const local=makeAgent('local',{provider:'local',model:'local'})
   assert.deepEqual(await spawn(local,'task',native),native)
   state.state='disconnected';await assert.rejects(spawn(A),{code:'REMOTE_OFFLINE'})
-  state.state='connected';await routing.setEnabled(false);assert.equal(hooks.prompt({session:A.session}),'')
-  assert.deepEqual(await spawn(A,'task',native),native)
-  await routing.setEnabled(true);const task=spawn(A);A.model.select(pair(a[1]));await assert.rejects(task,/отменён/)
+  state.state='connected';const task=spawn(A);A.model.select(pair(a[1]));A.model.select(pair(a[0],'persistent'));await assert.rejects(task,/отменён/)
+  ctx.llm.resolveCallConfig=async r=>{state.allowed=[pair(a[0])];return r}
+  await assert.rejects(spawn(A,`[${sol}:medium]`),/отменён/)
+})
+test('a temporary missing account report is not equivalent to unrestricted access',async()=>{
+  const {remote,A,spawn,bridge}=await setup()
+  bridge.catalog=async()=>[{...account('A'),agentCatalog:null}]
+  await remote.read(undefined,true)
+  await assert.rejects(spawn(A),{code:'REMOTE_CATALOG'})
 })

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const CHAT = 'chatgpt-session'
 const unavailable = () => Object.assign(new Error('Provider, account or model unavailable'),{code:'REMOTE_ROUTE'})
@@ -41,6 +42,26 @@ function accountModels(models, report) {
     }
     return result
   })
+}
+
+// The provider-wide static catalog is not proof of per-account availability.
+// Publish only an intersection for independent agents. A temporarily failed
+// lookup is distinct from a successful report with no available models.
+function agentCatalog(models,report) {
+  if (['CATALOG_AUTH_REJECTED','CATALOG_SIGNED_OUT','ACCOUNT_SIGNED_OUT','ACCOUNT_NOT_FOUND','CATALOG_ACCOUNT_CHANGED'].includes(report?.error)) return []
+  if (report?.error || !Array.isArray(report?.models)) return null
+  const result=[]
+  for (const model of models) {
+    if (model.id.includes('--ctx-') || !model.context?.contextWindow) continue
+    const matches=report.models.filter(m=>m?.id===model.id)
+    const [row]=matches
+    if (matches.length!==1 || row.visibility!=='list' || !['known','registered'].includes(row.registration)) continue
+    const offered=model.reasoning?.efforts??[]
+    const efforts=offered.filter(e=>Array.isArray(row.reasoningLevels) && row.reasoningLevels.includes(e.id)).map(e=>e.id)
+    if (!efforts.length && (offered.length || row.reasoningLevels?.length)) continue
+    result.push({id:model.id,efforts})
+  }
+  return result
 }
 
 // Copy only public fields. Never expose the plugin response, adapter config,
@@ -121,11 +142,11 @@ export function createProviders(ctx, allowedProviders = []) {
     if (!models.length) return []
     const registered = new Set(cards.flatMap(({ report }) => Array.isArray(report?.models)
       ? report.models.filter(m => m?.registration === 'registered').map(m => m.id) : []))
-    return cards.map(({ row, quota, report }) => ({
-      id: `chatgpt:${row.id}`, provider, label: text(row.label, 80) ? row.label : 'ChatGPT',
-      models: accountModels(models.filter(m => !registered.has(m.id) || report?.models?.some(r => r?.id === m.id && r.registration === 'registered')), report),
-      ...quota,
-    }))
+    return cards.map(({ row, quota, report }) => {
+      const visible=accountModels(models.filter(m => !registered.has(m.id) || report?.models?.some(r => r?.id === m.id && r.registration === 'registered')), report)
+      return {id:`chatgpt:${row.id}`,provider,label:text(row.label,80)?row.label:'ChatGPT',
+        models:visible,agentCatalog:agentCatalog(visible,report),...quota}
+    })
   }
 
   // Remote capabilities never carry the plugin's CSRF value, credit ID or nonce.
@@ -235,6 +256,34 @@ export function createProviders(ctx, allowedProviders = []) {
   let loading
   return {
     resets, reset,
+    // Local ChatGPT children inherit via Multi-Account's parentSession. Never
+    // call the gateway's synthetic binding API for a real local chat.
+    async sessionSlot(sessionId) {
+      if (!text(sessionId,512)) throw unavailable()
+      const {accounts,sessionAccountId:id}=await local(`accounts?sessionId=${encodeURIComponent(sessionId)}`)
+      if (id===null) return null
+      if (!slot(id) || !accounts.some(a=>configured(a) && a.id===id)) throw unavailable()
+      return id
+    },
+    async localProfiles(id,signal) {
+      if (!slot(id)) throw unavailable()
+      signal?.throwIfAborted()
+      let report=await reportFor(id)
+      // The public report endpoint caches network failures for 10 seconds.
+      // Retry the read only, never a generation or an account switch.
+      if (['CATALOG_NETWORK','CATALOG_TIMEOUT'].includes(report?.error)) {
+        await delay(11000,undefined,{signal})
+        report=await reportFor(id)
+      }
+      signal?.throwIfAborted()
+      if (!report || report.error) throw Error('Не удалось проверить каталог ChatGPT на рабочем ПК. Повторите запуск после восстановления связи.')
+      const visible=accountModels(await publicModels(llm,CHAT),report)
+      const confirmed=agentCatalog(visible,report)??[]
+      return {id,provider:CHAT,routeProvider:CHAT,models:visible.map(m=>({
+        id:m.id,originalId:m.id,reasoning:m.reasoning,context:m.context,
+        agentEfforts:confirmed.find(item=>item.id===m.id)?.efforts??null,
+      }))}
+    },
     async validateMedia(accountId, model, signal) {
       const { id, provider } = await resolveRoute(accountId, model, signal)
       if (provider === CHAT) await verifySlot(id)
