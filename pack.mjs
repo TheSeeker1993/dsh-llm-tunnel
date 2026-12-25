@@ -10,6 +10,7 @@ mkdirSync('dist',{recursive:true})
 for (const role of roles) {
   copyFileSync('shared/bridge.mjs',`${role}/bridge.js`)
   copyFileSync('shared/attachments.mjs',`${role}/attachments.mjs`)
+  for (const file of ['supervisor.mjs','search.mjs']) copyFileSync(`shared/${file}`,`${role}/${file}`)
   for (const file of ['dsh-llm-tunnel.exe','THIRD_PARTY_NOTICES.txt']) copyFileSync(`transport/${file}`,`${role}/${file}`)
 }
 run(process.execPath,['--test','--test-reporter=spec',...globSync('shared/*.test.mjs'),...globSync('{remote,gateway}/*.test.js')])

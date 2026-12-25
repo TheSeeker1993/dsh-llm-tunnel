@@ -5,6 +5,9 @@ import {EventEmitter} from 'node:events'
 import {createProviders} from '../gateway/providers.js'
 import {createRemote,provider} from '../remote/adapter.js'
 import {createBridge,safeFailure} from './bridge.mjs'
+import {gatewaySearch} from '../gateway/search.js'
+import {installSearch,searchId} from '../remote/search.js'
+import {searchInput,searchOutput,feature} from './search.mjs'
 
 const options = {model:'one',messages:[{role:'user',content:[{type:'text',text:'Hi'}]}]}
 const end = {type:'finish',reason:{kind:'stop'}}
@@ -53,6 +56,101 @@ function hold() {
 
 const dispatch=(remote,account,system,chatPriority,signal)=>Array.fromAsync(remote.stream(account,{...options,system,chatPriority,signal}))
 const lanesWith=(t,stream,loadPolicy)=>setup(t,stream,undefined,{}, {}, {},undefined,loadPolicy)
+
+const query={account:'chatgpt:A',binding:'a'.repeat(64),query:'public version',maxResults:2,budgetMs:1000}
+const proved={completed:true,sources:[{url:'https://example.org/release',title:'Release'}]}
+test('only confirmed, bounded, public sources survive; no free answer, markup, credentials, dates or local URLs',()=>{
+  assert.throws(()=>searchOutput({...proved,completed:false,content:'answer'},3),/UNCONFIRMED/)
+  const empty=searchOutput({completed:true,sources:[]},1)
+  assert.deepEqual(empty,{completed:true,sources:[],truncated:false})
+  const unsafe=['http://127.1','http://[::1]','https://user:pw@example.org','file:///c:/private','data:text/html,test',
+    'https://intranet','https://service.local.','https://example.org/?token=test','http://127.0.0.1.nip.io']
+  const result=searchOutput({...proved,content:'secret',sources:[...unsafe.map(url=>({url})),...proved.sources,...proved.sources,
+    {url:'https://example.com/doc',title:'<script>test</script>',snippet:'Bearer secret',publishedAt:'2026-02-31'},
+    {url:'https://example.com/other'}]},2)
+  assert.deepEqual(result.sources,[...proved.sources,{url:'https://example.com/doc'}]);assert.equal(result.truncated,true)
+  assert.throws(()=>searchOutput({...proved,content:'x'.repeat(131072)},10),/SIZE/)
+  for(const patch of [{query:'x'.repeat(4001)},{account:'provider:other'},{binding:'bare'},{maxResults:11},{budgetMs:30000},{query:'a\nb'}]) assert.throws(()=>searchInput({...query,...patch}),/INVALID/)
+})
+test('old gateway, absent adapter and disabled permission send no unknown operation or generation',async t=>{
+  let calls=0
+  const {remote,wire}=setup(t,async function*(){calls++})
+  await remote.catalog();await assert.rejects(remote.search(query),/OLD_GATEWAY/)
+  assert.doesNotMatch(wire.join(''),/public version/)
+  const work=gatewaySearch({get:()=>undefined},{})
+  assert.equal(work.describe().supported,false);assert.equal(work.capability(query.account).error,'NO_ADAPTER')
+  const api={version:1,listSlots:()=>[],searchSlot:async()=>{calls++}}
+  await assert.rejects(gatewaySearch({get:()=>api},{}).search(query,new AbortController().signal),/OFF/)
+  assert.equal(calls,0)
+})
+test('same-slot batch is serialized, disconnect clears capability, cancellation and timeout release queues without replay',async t=>{
+  const started=[]
+  const {remote,gateway,client}=setup(t,null,undefined,{async search(payload,signal){
+    started.push(payload.query)
+    if (payload.query!=='finish') await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+    return proved
+  }})
+  await remote.catalog();assert.ok(remote.status().features.includes(feature))
+  const ctrl=new AbortController(),first=remote.search(query,ctrl.signal),second=remote.search({...query,query:'finish'})
+  await nextTurn();assert.deepEqual(started,['public version']);assert.equal(remote.status().queued,1)
+  ctrl.abort();await assert.rejects(first,/ABORTED/);assert.deepEqual((await second).sources,proved.sources)
+  const keepAlive=setTimeout(()=>{},500);t.after(()=>clearTimeout(keepAlive))
+  await assert.rejects(remote.search({...query,budgetMs:15}),/TIMEOUT/);await nextTurn()
+  assert.equal(gateway.status().active,0);assert.equal(remote.status().active,0)
+  const pending=remote.search(query);await nextTurn();client.event({event:'disconnected'});await assert.rejects(pending,/OFFLINE/)
+  client.event({event:'connected',channel:'two'});await assert.rejects(remote.search(query),/OLD_GATEWAY/)
+  assert.equal(started.length,4);assert.equal(remote.status().queued,0)
+})
+test('gateway rejects wrong binding, extra wire controls, duplicate IDs and unconfirmed or oversized replies',async t=>{
+  let sent=0
+  const {remote,server,wire}=setup(t,null,undefined,{async search(){sent++;return sent===1?{sources:[]}:{...proved,content:'a'.repeat(140000)}}})
+  await remote.catalog()
+  const msg={v:1,id:'a'.repeat(36),op:'search',...query}
+  server.event({channel:'one',data:{...msg,endpoint:'secret'}});await nextTurn();assert.equal(sent,0)
+  await assert.rejects(remote.search(query),/UNCONFIRMED/);await assert.rejects(remote.search(query),/SIZE/)
+  const frame=wire.map(s=>JSON.parse(s)).find(f=>f.data?.query);server.event(frame);await nextTurn();assert.equal(sent,2)
+  assert.doesNotMatch(wire.join(''),/secret|a{1000}/)
+})
+test('pinned web provider → real JS channel → fake slot service: A and B isolated; no alternate service or chat data',async t=>{
+  const calls=[],slots=['A','B'].map(id=>({account:'chatgpt:'+id,generation:id.repeat(16),ready:true}))
+  let other=0,registered,hook,load,answer=true,wrong=false
+  const api={version:1,listSlots:()=>slots,async searchSlot(input,signal){
+    signal.throwIfAborted();calls.push(input);await nextTurn()
+    return {account:wrong?'chatgpt:C':input.account,generation:input.generation,completed:answer,content:'ignored',
+      sources:[{url:'https://example.org/'+input.account.at(-1),title:input.query}]}
+  }}
+  const settings={searchEnabled:true},work=gatewaySearch({get:k=>k==='chatgptSlotSearch'?api:null},settings)
+  settings.searchSlots=work.describe().slots.map(s=>s.binding)
+  const catalog=async()=>slots.map(s=>({id:s.account,label:'alias',provider:'chatgpt-session',models:[{id:'one',name:'One'}],search:work.capability(s.account)}))
+  const {remote:bridge,wire}=setup(t,async function*(){other++},catalog,{search:work.search})
+  const remote=createRemote(class {},bridge,'100.64.1.1',()=>{})
+  const agents=new Map(),table=new Map();table.put=async(k,v)=>table.set(k,v)
+  const config={searchProvider:searchId,fetchProvider:'http'}
+  const ctx={get:k=>({agents,settings:{describe:()=>[{ns:'web',value:config}]}})[k],effect:f=>f(),on:(k,f)=>{hook=f},
+    inject:(_,f)=>{load=f(ctx)},loader:{import:async()=>({})},web:{registerSearchProvider:p=>{registered=p},search(){other++}}}
+  const home=installSearch(ctx,remote,bridge,table);await load
+  assert.equal(home.snapshot().enabled,false);assert.equal(registered.available(),true);assert.equal(await registered.ready(),true)
+  assert.equal(wire.length,0);await assert.rejects(registered.search({query:'one'}),/OFF/)
+  await home.save({enabled:true,revision:'initial'});assert.equal(home.snapshot().support,'OK')
+  const {rows}=await remote.read()
+  for (const [i,id] of ['A','B'].entries()) {
+    const route={provider:'llm-remote',model:rows[i].models[0].id}
+    agents.set(id,{id,model:{current:()=>route},session:{requestContext:()=>route,seq:0,snapshotEvents:()=>[]}})
+  }
+  const invoke=(id,q)=>hook({agent:agents.get(id),name:'web_search',signal:new AbortController().signal},()=>registered.search({query:q,llmProvider:'llm-remote',history:'private',token:'sensitive'}))
+  const [a,b]=await Promise.all([invoke('A','alpha'),invoke('B','beta')])
+  assert.equal(a.sources[0].url,'https://example.org/A');assert.equal(b.sources[0].url,'https://example.org/B')
+  assert.deepEqual(calls.map(c=>[c.account,c.query]).sort(),[['chatgpt:A','alpha'],['chatgpt:B','beta']])
+  assert.doesNotMatch(wire.join(''),/private|sensitive|ignored/)
+  assert.doesNotMatch(JSON.stringify([home.snapshot(),work.describe()]),/chatgpt:|alpha|beta|private|example.org/)
+  await assert.rejects(registered.search({query:'absent',llmProvider:'llm-remote'}),/NO_SLOT/)
+  config.searchProvider='deepseek-search-api';assert.equal(registered.available(),false);await assert.rejects(invoke('A','denied'),/NOT_PINNED/)
+  config.searchProvider=searchId;answer=false;await assert.rejects(invoke('A','unconfirmed'),/UNCONFIRMED/)
+  answer=true;wrong=true;await assert.rejects(invoke('A','wrong'),/REVOKED/)
+  slots[0].generation='Z'.repeat(16);await assert.rejects(invoke('A','changed'),/REVOKED/)
+  settings.searchSlots=work.describe().slots.map(s=>s.binding);await assert.rejects(invoke('A','changed again'),/REVOKED/)
+  assert.equal(calls.length,4);assert.equal(other,0)
+})
 const failure=(code,fields={})=>({type:'finish',reason:{kind:'error',failure:{code,...fields}}})
 
 test('default account reserves the sixth slot for a lead, independent of other accounts and RPC',async t=>{

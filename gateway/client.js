@@ -4,6 +4,9 @@ window.__ModuleLoader__.load({
     const { createElement: h, useState, useEffect, useSyncExternalStore } = require('react')
     const id = 'dsh-llm-gateway'
     const ru = {
+      binding:'Привязка слота',adapter:'Поисковый адаптер',proof:'Подтверждение поиска',
+      searchTitle:'Поиск ChatGPT через туннель',searchOff:'Для поиска нужен публичный интерфейс выбора слота Multi-Account. В 0.5.18 его нет. Поиск недоступен.',
+      searchHint:'Разрешите только проверенные слоты. Поиск расходует квоту ChatGPT. Сменив привязку, подтвердите новый слот отдельно.',searchCount:'Источников',
       title: 'LLM · Шлюз', enabled: 'Включить шлюз Tailscale',
       consent: 'Включайте только с разрешения владельца сети. Домашний клиент сможет отправлять запросы от имени ваших аккаунтов и расходовать их лимиты.',
       ip: 'IPv4 шлюза для домашнего клиента', peer: 'IPv4 домашнего клиента в Tailscale',
@@ -39,6 +42,9 @@ window.__ModuleLoader__.load({
       offline: 'Нет ответа от DSH. Повторяем подключение…',
     }
     const en = {
+      binding:'Slot binding',adapter:'Search adapter',proof:'Search evidence',
+      searchTitle:'ChatGPT search via tunnel',searchOff:'Requires a public Multi-Account slot search interface. Not present in 0.5.18. Search unavailable.',
+      searchHint:'Allow verified slots only. Uses ChatGPT quota. Approve a changed binding separately.',searchCount:'Sources',
       title: 'LLM · Gateway', enabled: 'Enable Tailscale gateway',
       consent: 'Only enable with permission from the network owner. The home client can make requests using your accounts and consume their quotas.',
       ip: 'Gateway IPv4 for the home client', peer: 'Home client Tailscale IPv4',
@@ -120,8 +126,11 @@ window.__ModuleLoader__.load({
         h(DiagnosticEvents, { events: stats.offloadEvents, offload: true, t }))
     }
 
-    function Editor({ settings, available, save, busy, t, clear }) {
+    function Editor({ settings, available, search,save, busy, t, clear }) {
       const [enabled, setEnabled] = useState(settings.enabled)
+      const [searchEnabled,setSearchEnabled]=useState(!!settings.searchEnabled)
+      const [searchSlots,setSearchSlots]=useState(settings.searchSlots??[])
+      const allowedSearch=searchSlots.filter(id=>search?.slots.some(s=>s.binding===id && s.ready))
       const [peer, setPeer] = useState(settings.peer)
       const [ids, setIds] = useState(settings.allowedProviders.join(', '))
       const selected = new Set(ids.split(',').map(s => s.trim()).filter(Boolean))
@@ -139,7 +148,7 @@ window.__ModuleLoader__.load({
       return h('form', { style: { ...stack, gap: 20 }, autoComplete: 'off', onChange: clear,
         onSubmit(e) {
           e.preventDefault()
-          if (!busy) save({ enabled, peer: peer.trim(), allowedProviders: [...selected] })
+          if (!busy) save({ enabled, peer: peer.trim(), allowedProviders: [...selected],searchEnabled:searchEnabled && !!search?.supported,searchSlots:allowedSearch })
         } },
       h('div', { style: stack }, h('label', null,
         h('input', { type: 'checkbox', checked: enabled, disabled: busy, onChange: e => setEnabled(e.target.checked) }), ' ', t('enabled')),
@@ -153,6 +162,12 @@ window.__ModuleLoader__.load({
               h('input', { type: 'checkbox', checked: selected.has(provider), disabled: busy,
                 onChange: e => toggle(provider, e.target.checked) }), ' ', provider)))),
         field('providers', 'default', ids, setIds)),
+      search && h('div',{style:stack},
+        h('label',null,h('input',{type:'checkbox',role:'switch',checked:searchEnabled && search.supported,disabled:busy||!search.supported,onChange:e=>setSearchEnabled(e.target.checked)}),' ',t('searchTitle')),
+        h('span',{style:secondary},t(search.supported?'searchHint':'searchOff')),
+        searchEnabled && search.supported && search.slots.map(({binding,ready})=>h('label',{key:binding},
+          h('input',{type:'checkbox',checked:allowedSearch.includes(binding),disabled:busy||!ready,onChange:e=>setSearchSlots(e.target.checked?[...allowedSearch,binding]:allowedSearch.filter(k=>k!==binding))}),' #',binding.slice(0,8))),
+        search.last && h('span',{role:'status',style:secondary},`${t(search.last.stage)} · ${search.last.code} · #${search.last.slot??'—'} · ${search.last.ms} ms · ${t('searchCount')}: ${search.last.count}`)),
       h('button', { type: 'submit', disabled: busy, style: { ...control, justifySelf: 'start', cursor: busy ? 'wait' : 'pointer' } }, t(busy ? 'saving' : 'save')))
     }
 
@@ -161,6 +176,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(id, 'ru', ru))
         ctx.effect(() => ctx.locale.register(id, 'en', en))
+        ctx.effect(()=>ctx.locale.register(id,'zh',{...en,title:'LLM · 网关',save:'保存',saved:'已保存',saving:'保存中…',binding:'账号绑定',adapter:'搜索适配器',proof:'搜索确认',searchTitle:'通过隧道使用 ChatGPT 搜索',searchOff:'需要 Multi-Account 按账号搜索的公共接口。0.5.18 不支持，搜索不可用。',searchHint:'仅允许已核实的账号。搜索将消耗 ChatGPT 配额，更换绑定后需再次确认。',searchCount:'来源'}))
         const t = ctx.locale.bind(id)
         function Page() {
           useSyncExternalStore(fn => ctx.locale.subscribe(fn), () => ctx.locale.getSnapshot())
@@ -217,7 +233,7 @@ window.__ModuleLoader__.load({
               style: { color: 'var(--dsw-alias-brand-primary)' } }, t('signIn')),
             !offline && state!=='restarting' && status?.message && h('span', { style: secondary }, status.message)),
             !offline && stats && h(Diagnostics, { stats, t }),
-            data && h(Editor, { key: data.nonce, t, settings: data.settings, busy, save, clear: () => setNotice('') }),
+            data && h(Editor, { key: data.nonce, t, settings: data.settings, available:data.availableProviders,search:data.search,busy, save, clear: () => setNotice('') }),
             busy && h('progress', { 'aria-label': t('saving') }),
             notice && h('div', { role: 'status', style: notice === 'saved' ? secondary : errorStyle }, t(notice)))
         }

@@ -40,6 +40,24 @@ test('default apply starts neither providers nor transport and projects only kno
   assert.throws(() => apply(f.ctx, { enabled: true, peer: '192.168.3.8' }), /badPeer/)
 })
 
+test('slot search permission is opt-in, bound to the current generation, and absent without the optional service',async()=>{
+  const f=fixture(),get=f.ctx.get
+  let generation='A'.repeat(16)
+  const api={version:1,listSlots:()=>[{account:'chatgpt:A',generation,ready:true}],searchSlot:async()=>assert.fail()}
+  f.ctx.get=k=>k==='chatgptSlotSearch'?api:get(k)
+  apply(f.ctx,{})
+  const {nonce,search,settings}=await (await f.get()).json()
+  assert.equal(search.supported,true);assert.equal(settings.searchEnabled,undefined)
+  assert.doesNotMatch(JSON.stringify(search),/chatgpt:|AAAAAAAAAAAAAAAA/)
+  const next={...defaults,searchEnabled:true,searchSlots:[search.slots[0].binding]}
+  assert.equal((await f.post(nonce,next)).status,200)
+  generation='B'.repeat(16)
+  assert.equal((await f.post(nonce,next)).status,400)
+  f.ctx.get=get
+  assert.equal((await f.post(nonce,next)).status,400)
+  assert.equal((await f.get()).ok,true)
+})
+
 test('directory suggests public IDs only, without granting access or losing manual IDs', async () => {
   const f = fixture()
   f.ctx.llm.listProviders = () => ['kimi', 'openai-codex', 'chatgpt-session', 'llm-remote', 'kimi', '*', null, 'deepseek']

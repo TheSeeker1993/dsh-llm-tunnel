@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
+import { feature,issue,safeCode,searchInput,searchOutput } from './search.mjs'
 
 const MAX = 16 * 1024 * 1024 - 1024
 const PART = 3 * 1024 * 1024, TOTAL = 160 * 1024 * 1024
@@ -217,6 +218,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     for (const event of series.events) event.recoveredAt=now
   }
   const pending = new Map(), active = new Map(), cache = replayCache()
+  const searchSlots=new Set(),recentSearches=new Map()
   const cancellableStreams=new WeakSet()
   const waiting = [], running = new Set(), lanes=new Map()
   let heavyActive=0, policy=readPolicy(loadPolicy), policyEpoch=0, wakeTimer
@@ -273,8 +275,9 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   function selectTicket(now) {
     let oldest=-1, selected=-1, nextWake=Infinity
     for (let i=0;i<waiting.length;i++) {
-      const {lane,heavy,lead,weight}=waiting[i]
+      const {lane,heavy,lead,weight,search}=waiting[i]
       if (lane) {
+        if (search && (lane.search || [...lanes.values()].filter(l=>l.search).length>=2)) continue
         if (lane.active>=lane.limit || (!lead && lane.background>=Math.max(1,lane.limit-1))) continue
         if (heavy && (heavyActive>=4 || lane.heavy>=policy.heavy)) continue
         if (lane.pausedUntil>now) { nextWake=Math.min(nextWake,lane.pausedUntil); continue }
@@ -324,10 +327,11 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       const now=Date.now(), index=selectTicket(now)
       if (index<0) break
       const [ticket]=waiting.splice(index,1)
-      const {lane,lead,heavy}=ticket
+      const {lane,lead,heavy,search}=ticket
       const wave=lane?.wave, epoch=policyEpoch
       if (lane) {
         lane.queued--; lane.active++
+        if (search) lane.search=true
         if (!lead) lane.background++
         if (heavy) {heavyActive++;lane.heavy++}
         // Avoid a synchronized retry burst at the end of a shared cooldown.
@@ -349,6 +353,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
           budget-=ticket.weight
           if (lane) {
             lane.active--
+            if (search) lane.search=false
             if (!lead) lane.background--
             if (heavy) {heavyActive--;lane.heavy--}
           }
@@ -366,7 +371,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       const timer=setTimeout(()=>ticket.fail(Error(ERRORS.wait)),timeout)
       const lane=stream && accountLane(stream.account)
       if (lane) lane.queued++
-      const ticket={signal,weight,lane,lead:stream?.lead,heavy:stream?.heavy,passed:0,resolve,
+      const ticket={signal,weight,lane,lead:stream?.lead,heavy:stream?.heavy,search:stream?.search,passed:0,resolve,
         detach(){ clearTimeout(timer); signal?.removeEventListener('abort',abort) },
         fail(error) {
           const index=waiting.indexOf(ticket)
@@ -422,6 +427,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       try {
         if (closed || channel!==item.channel) throw Error(OFFLINE)
         item.signal?.throwIfAborted()
+        item.verify?.()
         write(item.frame); item.resolve()
       } catch (error) { item.reject(error) }
     }
@@ -436,11 +442,11 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       proc.stdin.once('drain',flush)
     }
   }
-  async function send(data,signal) {
+  async function send(data,signal,verify) {
     if (!channel || closed) throw Error(OFFLINE)
     signal?.throwIfAborted()
     const frame={channel,data:{v:1,...data}}
-    if (!paused) return write(frame)
+    if (!paused) {verify?.();return write(frame)}
     if (outgoing.length>=QUEUE) throw Error(ERRORS.busy)
     return new Promise((resolve,reject)=>{
       const abort=()=>{
@@ -448,7 +454,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         if (index>=0) outgoing.splice(index,1)
         reject(signal.reason)
       }
-      const item={channel,signal,frame,resolve,reject,detach:()=>signal?.removeEventListener('abort',abort)}
+      const item={channel,signal,frame,verify,resolve,reject,detach:()=>signal?.removeEventListener('abort',abort)}
       signal?.addEventListener('abort',abort,{once:true}); outgoing.push(item)
     })
   }
@@ -493,6 +499,33 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     // A health check has no model or account access. It must still be able
     // to answer when every generation slot is occupied.
     if (op==='ping' && !active.has(id)) return send({id,op,result:{ok:true}}).catch(()=>{})
+    if (op==='search') {
+      const error=code=>send({id,op,result:{error:code}}).catch(()=>{})
+      if (active.has(id) || recentSearches.has(id)) return
+      if (typeof providers.search!=='function') return error('NO_ADAPTER')
+      if (frameBytes>26000 || Object.keys(msg).some(k=>!['v','id','op','account','binding','query','maxResults','budgetMs'].includes(k))) return error('INVALID')
+      let payload
+      try {payload=searchInput(msg)} catch {return error('INVALID')}
+      const now=Date.now()
+      for (const [k,until] of recentSearches) if (until<=now) recentSearches.delete(k)
+      if (active.size>=LIMIT || searchSlots.size>=2 || searchSlots.has(account) || recentSearches.size>=120) return error('LIMIT')
+      recentSearches.set(id,now+60000)
+      const ctrl=new AbortController(),timeout=AbortSignal.timeout(payload.budgetMs),initial=channel
+      const signal=AbortSignal.any([ctrl.signal,timeout])
+      active.set(id,ctrl);searchSlots.add(account)
+      const expired=()=>{if (initial===channel && active.get(id)===ctrl) void error('TIMEOUT')}
+      timeout.addEventListener('abort',expired,{once:true})
+      try {
+        const result=searchOutput(await providers.search(payload,signal),payload.maxResults)
+        if (initial===channel && !signal.aborted) await send({id,op,result},signal)
+      } catch(e) {if (initial===channel && !signal.aborted) await error(safeCode(e))}
+      finally {
+        timeout.removeEventListener('abort',expired)
+        if (active.get(id)===ctrl) active.delete(id)
+        searchSlots.delete(account)
+      }
+      return
+    }
     if (active.has(id) || !['catalog','stream','part','resets','reset'].includes(op)) return
     if (active.size >= LIMIT) return send({id,op:'error',code:'busy'})
     const ctrl = new AbortController()
@@ -537,7 +570,9 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     try {
       if (op === 'catalog') {
         const result = await providers.catalog()
-        if (!signal.aborted) await send({id,op:'catalog',result,features:['parts','reset','ping','steps'],limit:LIMIT},signal)
+        const features=['parts','reset','ping','steps']
+        if (typeof providers.search==='function') features.push(feature)
+        if (!signal.aborted) await send({id,op:'catalog',result,features,limit:LIMIT},signal)
         return
       }
       if (op === 'part') { await send({id,op,result:appendPart(msg)},signal); return }
@@ -650,7 +685,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   lines.on('line',receive).on('error',()=>close(true)).on('close',()=>close(true))
   try { write({mode,peer,dir}) } catch { close(true) }
 
-  async function* call(op, payload, signal, job) {
+  async function* call(op, payload, signal, job,verify) {
     if (mode !== 'remote' || !channel || closed) throw Error(OFFLINE)
     signal?.throwIfAborted()
     const id = randomUUID(), initial = channel, queue = []
@@ -696,7 +731,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     pending.set(id,{fail,push})
     signal?.addEventListener('abort',abort,{once:true})
     try {
-      await send({id,op,...payload},signal)
+      await send({id,op,...payload},signal,verify)
       if (!failure) touch()
       payload=null
       while (!done) {
@@ -710,6 +745,27 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     } finally {
       cleanup()
     }
+  }
+  async function search(input,signal,verify) {
+    const payload=searchInput(input),initial=channel,started=Date.now()
+    const timeout=AbortSignal.timeout(payload.budgetMs)
+    const stop=signal?AbortSignal.any([signal,timeout]):timeout
+    if (closed || !channel) throw issue('OFFLINE')
+    if (!status.features?.includes(feature)) throw issue('OLD_GATEWAY')
+    let job
+    try {
+      job=await acquire(stop,131072,payload.budgetMs,{account:payload.account,heavy:false,lead:false,search:true})
+      if (initial!==channel) throw issue('OFFLINE')
+      payload.budgetMs-=Math.max(0,Date.now()-started)
+      if (payload.budgetMs<=0) throw issue('TIMEOUT')
+      for await (const response of call('search',payload,job.signal,undefined,verify)) {
+        if (response.error!==undefined) throw issue(response.error)
+        return searchOutput(response,payload.maxResults)
+      }
+      throw issue('FAILED')
+    } catch (e) {
+      throw issue(initial!==channel?'OFFLINE':e?.message===ERRORS.wait?'TIMEOUT':safeCode(e,stop))
+    } finally {job?.release()}
   }
   async function single(op,payload,signal) {
     // Catalog lookup can be part of a generation's mandatory preflight.
@@ -752,7 +808,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     }
   }
   return {
-    refreshPolicy,exited,ping,
+    refreshPolicy,exited,ping,search,
     status:labelFor=>({...status,active:mode==='gateway'?active.size:running.size,queued:waiting.length,limit,
       lanes:snapshotLanes(labelFor),
       heavyActive,heavyQueued:waiting.filter(t=>t.heavy).length,

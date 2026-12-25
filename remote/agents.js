@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { childKey, provider } from './adapter.js'
 import { chatRouting } from './routing.js'
 import { isFamily } from './profiles.js'
+import { mixedPolicy } from './mixed.js'
 
 const empty=()=>({defaultModel:null,allowed:[]})
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -128,6 +129,7 @@ export async function installAgentPreferences(ctx,remote) {
   const db=await ctx.storageDomain.open(defineDomain({name:'llm_remote_agents',version:1,tables:{preferences:domainTable(z.string())}}))
   ctx.effect(()=>()=>db.close(),'LLM remote: subagent choices')
   const table=db.table('preferences')
-  chatRouting(ctx,remote)
-  return {...agentPreferences(ctx,table,remote),load:loadPreferences(table)}
+  const mixed=mixedPolicy(ctx,table,remote)
+  chatRouting(ctx,remote,mixed)
+  return {...agentPreferences(ctx,table,remote),mixed,load:loadPreferences(table),table}
 }

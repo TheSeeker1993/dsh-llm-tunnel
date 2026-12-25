@@ -3,6 +3,7 @@ import { isIPv4 } from 'node:net'
 import { excessHistoryImages } from './attachments.mjs'
 import { beforeSend } from './preflight.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { bindingId,searchCodes } from './search.mjs'
 import { isFamily, modelTypes } from './profiles.js'
 
 export const provider = 'llm-remote'
@@ -64,6 +65,8 @@ export function catalogFor(peer, accounts) {
     const limits = (account.limits ?? []).filter(l => Number.isFinite(l.remaining) && l.remaining >= 0 && l.remaining <= 100)
       .map(l => ({ label: identity(l.label), remaining: l.remaining, resetAt: Number.isFinite(l.resetAt) ? l.resetAt : undefined }))
     return { id, provider: upstream, label, plan: account.plan ? identity(account.plan) : undefined, models, limits,
+      ...(upstream==='chatgpt-session' && account.search && {search:bindingId(account.search.binding)?{binding:account.search.binding}:
+        {error:searchCodes.has(account.search.error)?account.search.error:'NO_ADAPTER'}}),
       ...(confirmed===null && {agentCatalogPending:true}) }
   })
   return { rows, routes }

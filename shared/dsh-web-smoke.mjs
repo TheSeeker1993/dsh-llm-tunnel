@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import {pathToFileURL} from 'node:url'
+import {installSearch,searchId} from '../remote/search.js'
+globalThis.fetch=()=>{throw Error('Network disabled')}
+const base=pathToFileURL(process.resourcesPath+'/app.asar/dsh/node_modules/@deepseek-ai/')
+const load=n=>import(new URL(n+'/lib/index.js',base))
+const [{Context},w,tools]=await Promise.all(['cordis','dsh-web','dsh-tool-web'].map(load))
+const ctx=new Context(),settings={searchProvider:searchId,fetchProvider:'http'}
+const web=new w.WebRuntime(ctx,{searchProvider:{get:()=>settings.searchProvider},fetchProvider:{get:()=>settings.fetchProvider}})
+const counters={searchAPI:0,official:0,fetchAPI:0,http:0,slot:0,aborted:0}
+for (const [id,k] of [['deepseek-search-api','searchAPI'],['deepseek-official','official']]) web.registerSearchProvider({id,available:()=>true,search:async()=>{counters[k]++;throw Error()}})
+for (const [id,k] of [['deepseek-fetch-api','fetchAPI'],['http','http']]) web.registerFetchProvider({id,available:()=>true,fetch:async()=>{counters[k]++;return {status:200}}})
+const route={provider:'llm-remote',model:'test'}
+const agent={id:'a',session:{requestContext:()=>route,seq:0,snapshotEvents:()=>[]},model:{current:()=>route}}
+const agents={list:()=>[],get:()=>agent},db=new Map();db.put=async(k,v)=>db.set(k,v)
+const row={id:'chatgpt:A',provider:'chatgpt-session',models:[{id:'test'}],search:{binding:'a'.repeat(64)}}
+const remote={epoch:()=>1,available:()=>true,cachedAccount:()=>row,agentRead:async()=>({rows:[row]})}
+const bridge={status:()=>({features:['gpt-search-v1']}),async search(payload,signal,verify){
+  verify();counters.slot++
+  if(payload.query==='fail') throw Error('private')
+  if(payload.query==='slow') await new Promise(resolve=>signal.addEventListener('abort',()=>{counters.aborted++;resolve()}))
+  return {completed:true,sources:[{url:'https://example.org/'+payload.query}]}
+}}
+let injected,registry
+const host={web,agents,get:k=>({agents,settings:{describe:()=>[{ns:'web',value:settings}]}})[k],
+  on:ctx.on.bind(ctx),effect:ctx.effect.bind(ctx),inject:(_,f)=>{injected=f(host)},loader:{import:async()=>w},
+  tools:{include:r=>{registry=r}},systemPrompt:{section(){},getSectionOrder(){return 1}}}
+const home=installSearch(host,remote,bridge,db);await injected
+assert.ok(web.listProviders().search.some(x=>x.id===searchId))
+await home.save({enabled:true,revision:'initial'})
+tools.applyWebSearchTool(host,10,10,800,30000,()=>true)
+const definition=registry.get('web_search')
+const run=queries=>{const exec={agent,name:'web_search',signal:AbortSignal.timeout(2000)};return ctx.waterfall('tools/execute',exec,()=>definition.execute({queries},exec))}
+const out=await run(['one','one','two']);assert.equal(out.sources.length,2)
+await web.fetch({url:'https://example.org/'})
+await assert.rejects(run(['fail','slow']),/FAILED/)
+await assert.rejects(run(Array(11).fill('one')))
+await home.save({...home.snapshot(),enabled:false});await assert.rejects(run(['blocked']),/OFF/)
+assert.deepEqual(counters,{searchAPI:0,official:0,fetchAPI:0,http:1,slot:4,aborted:1})
+console.log('Native DSH WebRuntime + tool, mock providers only:',counters)

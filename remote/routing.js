@@ -21,11 +21,11 @@ function profileFor(text,models) {
   return {model,effort}
 }
 
-export function chatRouting(ctx,remote) {
+export function chatRouting(ctx,remote,mixed) {
   installRouting(ctx,{
     provider:'llm-remote',name:'llm-remote-subagent-routing',
     cached:(_,key)=>remote.cachedAccount(key),
-    withAccount:remote.withAccount,
+    withAccount:remote.withAccount,mixed,remoteEpoch:remote.epoch,
     async prepare(parent,key,signal) {
       if (!remote.available()) throw Object.assign(Error('Шлюз отключён. Субагент не запущен.'),{code:'REMOTE_OFFLINE'})
       const {rows,routes}=await remote.agentRead(signal,true)
@@ -40,7 +40,7 @@ export function chatRouting(ctx,remote) {
   })
 }
 
-export function installRouting(ctx,{provider,name,prepare,cached,coldHint='',withAccount}) {
+export function installRouting(ctx,{provider,name,prepare,cached,coldHint='',withAccount,mixed,remoteEpoch}) {
   const calls=new AsyncLocalStorage()
   const live=id=>ctx.get('agents')?.get(id)
   const allowed=()=>ctx.get('subagentModelSelection')?.allowedRoutes()
@@ -54,20 +54,42 @@ export function installRouting(ctx,{provider,name,prepare,cached,coldHint='',wit
       return calls.run(null,next)
     }
     const run=withAccount?()=>withAccount(base(route.model),exec.signal,discovery,next):next
-    if (discovery) return calls.run(null,run)
+    if (discovery) {
+      if (mixed?.get().enabled && exec.arguments.provider!==provider) {
+        const key=base(route.model)
+        const row=cached(parent,key)??(await prepare(parent,key,exec.signal))?.row
+        if (row?.provider==='chatgpt-session') return calls.run(null,()=>mixed.discover(exec,run))
+      }
+      return calls.run(null,run)
+    }
     const args=exec.arguments
     const explicit=!!(args.provider || args.model || args.reasoning_effort)
-    const scope={parent,route,seq:parent.session.seq,explicit,description:args.description,live:true,used:false}
+    const scope={parent,route:{...route},seq:parent.session.seq,explicit,description:args.description,live:true,used:false}
+    if (mixed && explicit && args.provider!==provider) {
+      const key=base(route.model)
+      const row=cached(parent,key)??(await prepare(parent,key,exec.signal))?.row
+      if (row?.provider==='chatgpt-session') {
+        const requested={provider:args.provider,model:args.model,reasoningEffort:args.reasoning_effort}
+        mixed.authorize(requested)
+        Object.assign(scope,{requested,prompt:args.prompt,callId:exec.callId,signal:exec.signal,
+          revision:mixed.get().revision,epoch:remoteEpoch()})
+      }
+    }
     try { return await calls.run(scope,run) }
-    finally { scope.live=false;scope.parent=null }
+    finally { scope.live=false;scope.parent=null;scope.prompt=undefined }
   })
 
   ctx.on('agent/created',async ({source,agent,signal})=>{
     const {session}=agent, h=session.header
+    const call=calls.getStore()
+    if (call?.requested && (source!=='startup' || h.origin!=='subagent' || h.isSeeded || session.firstLiveSeq!==0)) deny()
     if (source!=='startup' || h.origin!=='subagent' || h.isSeeded || session.firstLiveSeq!==0) return
     const desc=session.ownEvents().find(e=>e.type==='subagent/descriptor')?.data
-    if (desc?.provider!=='spawn' || desc.mode!=='continuable') return
-    const parent=live(h.parentSession), call=calls.getStore()
+    if (desc?.provider!=='spawn' || desc.mode!=='continuable') {
+      if (call?.requested) deny()
+      return
+    }
+    const parent=live(h.parentSession)
     if (call) {
       if (!call.live || call.used || !parent || call.parent!==parent || !same(parent.model.current(),call.route)) deny()
       call.used=true
@@ -81,10 +103,17 @@ export function installRouting(ctx,{provider,name,prepare,cached,coldHint='',wit
     const key=base(route.model), seq=call?.seq??parent.session.seq
     const prepared=await prepare(parent,key,signal)
     if (!prepared) {
-      if (alias) deny()
+      if (alias || call?.requested) deny()
       return
     }
     const {row,confirm}=prepared
+    if (call?.requested) {
+      if (!mixed || !row || row.provider!=='chatgpt-session' || !same(initial,call.requested)) deny()
+      await mixed.launch(call,agent,signal)
+      const current=await confirm(agent,signal)
+      if (disposed || current?.id!==row.id || !matches(agent.model.current(),initial) || !matches(parent.model.current(),route)) deny()
+      return
+    }
     const policy=allowed(), models=agentModels(row,key,policy)
     let choice
     if (call && !call.explicit) {
@@ -126,7 +155,10 @@ export function installRouting(ctx,{provider,name,prepare,cached,coldHint='',wit
     if (route?.provider!==provider) return ''
     const key=base(route.model), row=cached(parent,key)
     if (row?.provider!=='chatgpt-session') return coldHint
-    try {const policy=allowed();return guidance(agentModels(row,key,policy),policy)} catch {return guidance([])}
+    try {
+      const policy=allowed(),extra=mixed?.guidance()??''
+      return (extra?'Remote GPT subagents only: ':'')+guidance(agentModels(row,key,policy),policy)+extra
+    } catch {return guidance([])}
   }})
   ctx.effect(()=>()=>{disposed=true;calls.disable()},name)
 }

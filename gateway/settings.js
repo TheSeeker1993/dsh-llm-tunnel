@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isIPv4 } from 'node:net'
+import { gatewaySearch } from './search.js'
+import { bindingId } from './search.mjs'
 
 function validProvider(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9_@][a-zA-Z0-9_./:@-]{0,127}$/.test(id) &&
@@ -16,7 +18,7 @@ function availableProviders(llm) {
   }
 }
 
-function parseSettings({ enabled, peer, allowedProviders }) {
+function parseSettings({ enabled, peer, allowedProviders,searchEnabled=false,searchSlots=[] }) {
   if (typeof enabled !== 'boolean') throw new Error('invalid')
   if (peer !== '') {
     if (typeof peer !== 'string' || !isIPv4(peer)) throw new Error('badPeer')
@@ -26,7 +28,9 @@ function parseSettings({ enabled, peer, allowedProviders }) {
   if (!Array.isArray(allowedProviders) || allowedProviders.length > 64 || !allowedProviders.every(validProvider)) {
     throw new Error('badProviders')
   }
-  return { enabled, peer, allowedProviders: [...new Set(allowedProviders)].filter(id => id !== 'chatgpt-session') }
+  if (typeof searchEnabled!=='boolean'||!Array.isArray(searchSlots)||searchSlots.length>128 || !searchSlots.every(bindingId)) throw Error('invalid')
+  return { enabled, peer, allowedProviders: [...new Set(allowedProviders)].filter(id => id !== 'chatgpt-session'),
+    ...(searchEnabled && {searchEnabled,searchSlots:[...new Set(searchSlots)]}) }
 }
 
 const diagnosticStages = new Set(['request', 'media', 'attachments', 'provider', 'delivery'])
@@ -87,9 +91,10 @@ const respond = (data, status = 200) => Response.json(data, { status, headers: {
 export function installSettings(ctx, config, start) {
   const settings = parseSettings({ enabled: false, peer: '', allowedProviders: [], ...config })
   const nonce = randomUUID()
+  const search=gatewaySearch(ctx,settings)
   let bridge, saving = false
   if (settings.enabled) ctx.effect(() => {
-    bridge = start(settings)
+    bridge = start(settings,search)
     return () => bridge.close()
   })
 
@@ -98,13 +103,17 @@ export function installSettings(ctx, config, start) {
     path: '/api/dsh-llm-gateway', methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       if (request.method === 'GET') return respond({
-        settings, nonce, status: snapshot(bridge), availableProviders: availableProviders(ctx.llm),
+        settings, nonce, status: snapshot(bridge), availableProviders: availableProviders(ctx.llm),search:search.describe(),
       })
       if (request.headers.get('x-dsh-gateway') !== nonce) return respond({ error: 'stale' }, 409)
       if (request.headers.get('content-type') !== 'application/json') return respond({ error: 'invalid' }, 415)
       let next
       try {
         next = parseSettings(await request.json())
+        if (next.searchEnabled) {
+          const known=search.describe()
+          if (!known.supported || !next.searchSlots.length || next.searchSlots.some(k=>!known.slots.some(s=>s.binding===k && s.ready))) throw Error('invalid')
+        }
       } catch (e) {
         return respond({ error: ['badPeer', 'badProviders'].includes(e.message) ? e.message : 'invalid' }, 400)
       }
@@ -114,7 +123,10 @@ export function installSettings(ctx, config, start) {
       if (saving) return respond({ error: 'busy' }, 409)
       saving = true
       try {
-        await editor.edit(entry, current => ({ ...current, ...next }))
+        await editor.edit(entry, current => {
+          const {searchEnabled,searchSlots,...rest}=current
+          return {...rest,...next}
+        })
         return respond({ ok: true })
       } catch {
         return respond({ error: 'saveFailed' }, 500)

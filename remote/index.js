@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { installSearch } from './search.js'
 import { installDefaults } from './defaults.js'
 import { installAgentPreferences, defaultLoad } from './agents.js'
 import { installRetries, trackSteps } from './retries.js'
@@ -61,6 +62,14 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
           return json({ error: 'reload' }, 403)
         }
         const body = await request.json().catch(() => null)
+        if (body?.action==='searchPolicy') {
+          try {return json({search:await agents.search.save(body.search,request.signal)})}
+          catch {return json({error:'searchFailed'},409)}
+        }
+        if (body?.action==='mixed') {
+          try { return json({mixed:await agents.mixed.save(body.mixed,request.signal)}) }
+          catch {return json({error:'mixedFailed'},409)}
+        }
         if (body?.action==='loadPolicy') {
           try {
             const loadPolicy=await agents.load.save(body.loadPolicy,body.base)
@@ -98,6 +107,11 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         } catch { return json({ error: 'saveFailed' }, 409) }
       }
       const query = new URL(request.url).searchParams
+      if (query.has('searchCheck')) return json({nonce,search:await agents.search.inspect(request.signal)})
+      if (query.has('mixedModels')) {
+        try {return json({nonce,mixedModels:await agents.mixed.catalog(request.signal)})}
+        catch {return json({error:'mixedFailed'},503)}
+      }
       if (query.has('agentModels')) {
         try {return json({nonce,agentModels:await remote.agentModels(request.signal)})}
         catch {return json({error:'catalogError'},503)}
@@ -109,8 +123,8 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
       }
       const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued, lanes, restarts, restartAt } = bridge?.status(remote.accountLabel) ?? { state: 'disabled' }
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
-        restarts,restartAt,recovery:remote.recovery?.()??null,
-        loadPolicy:agents?.load?.get()??defaultLoad, lanes:lanes??[],
+        restarts,restartAt,recovery:remote.recovery?.()??null,mixed:agents?.mixed?.get(),
+        loadPolicy:agents?.load?.get()??defaultLoad, lanes:lanes??[],search:agents?.search?.snapshot(),
         message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null,
         accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
@@ -147,6 +161,7 @@ export async function mount(ctx, config = {}, start) {
   ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
   agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined
+  if (agents) agents.search=installSearch(ctx,remote,bridge,agents.table)
   if (enabled && peer && agents) installRetries(ctx,loadPolicy)
   ctx.connection.fetch.register(settingsRoute(ctx, { enabled, peer }, bridge, remote,prefs,agents))
   if (enabled && peer) ctx.llm.registerAdapter([provider], remote.adapter)

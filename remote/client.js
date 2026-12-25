@@ -55,6 +55,17 @@ window.__ModuleLoader__.load({
     const ns = 'dsh-llm-remote'
     const copy = {
       ru: {
+        enabledSearch:'Разрешено',
+        stagepolicy:'Права',stagecatalog:'Каталог',stagesearch:'Поиск',stageproof:'Проверка результата',
+        mixTitle:'Субагенты · Разрешить другие провайдеры', mixHint:'Для всех удалённых GPT-чатов профиля. Запуск через домашний DSH, возможен расход по тарифу модели. Только новые независимые агенты. Разрешение не включает поиск и загрузку страниц.',
+        mixFind:'Проверить модели DSH', mixEmpty:'Нет доступных пар. Сначала разрешите точную пару в штатном списке субагентов DSH.',
+        mixNo:'Запрещён',mixYes:'При явном выборе',mixOnce:'Только с разовым подтверждением',mixReset:'Сбросить список',
+        mixApproval:'DeepSeek — только разово, на один запрос модели. Без подтверждения DSH запуск запрещён. После изменения правил запустите новых агентов.',
+        mixFail:'Проверка не пройдена. Обновите список, проверьте доступ и повторите.',mixSave:'Сохранить правила субагентов',
+        searchTitle:'ChatGPT через LLM Tunnel',searchCheck:'Проверить поддержку без поиска',searchEnable:'Разрешить поиск',searchStop:'Запретить поиск',searchSelection:'Поиск / загрузка страниц',
+        searchGuide:'Для всего профиля: Плагины → Веб-поиск и загрузка страниц → ChatGPT · LLM Tunnel → Сохранить. Для загрузки выберите прямой HTTP. Автовыбор может расходовать DeepSeek. После проверки разрешите поиск здесь. Только аккаунт удалённого GPT-чата; запрос уходит на работу и расходует квоту GPT.',
+        searchUnknown:'Выбор не подтверждён',searchRegistered:'Провайдер зарегистрирован',searchCount:'Источников',searchFail:'Настройка не сохранена. Проверьте выбор и поддержку.',
+        srUNKNOWN:'Поддержка не проверена',srOK:'Поддержка подтверждена каталогом',srOFF:'Поиск выключен',srNO_SLOT:'Нет привязки GPT',srOLD_GATEWAY:'Обновите рабочий шлюз',srNO_ADAPTER:'Нужно расширение Multi-Account для поиска по слоту. В 0.5.18 его нет.',srREVOKED:'Доступ отозван или привязка изменена',srLIMIT:'Лимит поиска',srTIMEOUT:'Время истекло',srABORTED:'Отменено',srUNCONFIRMED:'Нет подтверждения поиска',srINVALID:'Недопустимый запрос',srSIZE:'Ответ слишком большой',srOFFLINE:'Нет связи со шлюзом',srFAILED:'Ошибка поиска',srNOT_PINNED:'Поиск не закреплён',srNO_WEB:'Сервис поиска не подключён',
         title: 'LLM · Клиент', enabled: 'Включить туннель Tailscale', peer: 'Tailscale IPv4 рабочего шлюза',
         help: 'Для первого входа включите туннель, оставьте поле пустым и нажмите «Сохранить». Войдите в Tailscale, передайте свой IP администратору шлюза, укажите здесь IP шлюза и сохраните ещё раз.',
         where: 'В чате нажмите на модель под полем сообщения → «Удалённые модели».', unavailable: 'Недоступно',
@@ -108,6 +119,12 @@ window.__ModuleLoader__.load({
         remaining: 'Остаётся', reset: 'Сброс', setup: 'Настройки → LLM · Клиент', using: 'Используется',
       },
       en: {
+        enabledSearch:'Allowed',
+        stagepolicy:'Permissions',stagecatalog:'Catalog',stagesearch:'Search',stageproof:'Verify results',
+        mixTitle:'Subagents · Allow other providers',mixHint:'All remote GPT chats in this profile. Runs via home DSH; model charges may apply. New independent workers only. Does not authorize search or fetch.',
+        mixFind:'Check DSH models',mixEmpty:'No available routes. Allow the exact pair in DSH subagent settings first.',mixNo:'Denied',mixYes:'Explicit choice',mixOnce:'Owner approval per task',mixReset:'Clear list',mixApproval:'DeepSeek requires one-time approval. If DSH cannot ask the owner, launch is denied. Start new workers after policy changes.',mixFail:'Check failed. Refresh the list and verify access.',mixSave:'Save worker rules',
+        searchTitle:'ChatGPT via LLM Tunnel',searchCheck:'Check support without searching',searchEnable:'Allow search',searchStop:'Disable search',searchSelection:'Search / fetch',searchGuide:'Profile-wide: Plugins → Web search and fetch → ChatGPT · LLM Tunnel → Save. Choose direct HTTP fetch. Automatic selection may charge DeepSeek. Check support, then allow search here. Remote GPT chat account only; the query goes to the gateway and consumes GPT quota.',searchUnknown:'Selection unverified',searchRegistered:'Provider registered',searchCount:'Sources',searchFail:'Not saved. Check selection and support.',
+        srUNKNOWN:'Support not checked',srOK:'Supported by catalog',srOFF:'Search disabled',srNO_SLOT:'No GPT binding',srOLD_GATEWAY:'Update the gateway',srNO_ADAPTER:'Multi-Account needs a slot search extension. Not present in 0.5.18.',srREVOKED:'Access revoked or binding changed',srLIMIT:'Search limit',srTIMEOUT:'Timed out',srABORTED:'Cancelled',srUNCONFIRMED:'No proof of search',srINVALID:'Invalid query',srSIZE:'Response too large',srOFFLINE:'Gateway offline',srFAILED:'Search failed',srNOT_PINNED:'Search not pinned',srNO_WEB:'Search service not connected',
         title: 'LLM · Client', enabled: 'Enable Tailscale tunnel', peer: 'Gateway Tailscale IPv4',
         help: 'For first sign-in enable the tunnel, leave the address blank and click Save. Sign in to Tailscale, give your IP to the gateway administrator, then enter the gateway IP here and save again.',
         where: 'Open the model selector below the composer → Remote models.', unavailable: 'Unavailable',
@@ -161,6 +178,11 @@ window.__ModuleLoader__.load({
         remaining: 'Remaining', reset: 'Resets', setup: 'Settings → LLM · Client',
       },
       zh: {
+        enabledSearch:'已允许',
+        stagepolicy:'权限',stagecatalog:'目录',stagesearch:'搜索',stageproof:'验证结果',
+        mixTitle:'子智能体 · 允许其他提供商',mixHint:'适用于此配置的所有远程 GPT 对话。通过家庭 DSH 运行，可能产生费用。仅限新建独立智能体，不授权搜索或网页抓取。',mixFind:'检查 DSH 模型',mixEmpty:'没有可用模型。请先在 DSH 子智能体设置中允许具体的提供商与模型。',mixNo:'禁止',mixYes:'仅明确指定',mixOnce:'每项任务由所有者确认',mixReset:'清空列表',mixApproval:'DeepSeek 仅可单次确认；无法确认时禁止启动。更改策略后请创建新的子智能体。',mixFail:'检查失败，请刷新并检查权限。',mixSave:'保存子智能体规则',
+        searchTitle:'通过 LLM Tunnel 使用 ChatGPT',searchCheck:'仅检查支持，不搜索',searchEnable:'允许搜索',searchStop:'禁用搜索',searchSelection:'搜索 / 网页抓取',searchGuide:'适用于整个配置：插件 → 网络搜索与抓取 → ChatGPT · LLM Tunnel → 保存。建议直接 HTTP 抓取。自动模式可能产生 DeepSeek 费用。检查后在此允许搜索。仅限当前远程 GPT 账号，查询将发送到网关并消耗 GPT 配额。',searchUnknown:'未确认选择',searchRegistered:'提供商已注册',searchCount:'来源',searchFail:'未保存。请检查选择与支持。',
+        srUNKNOWN:'尚未检查支持',srOK:'目录确认支持',srOFF:'搜索已关闭',srNO_SLOT:'未绑定 GPT 账号',srOLD_GATEWAY:'请更新网关',srNO_ADAPTER:'需要 Multi-Account 按账号搜索扩展。0.5.18 暂不支持。',srREVOKED:'权限已撤销或绑定已更改',srLIMIT:'搜索限额',srTIMEOUT:'超时',srABORTED:'已取消',srUNCONFIRMED:'搜索未经确认',srINVALID:'无效查询',srSIZE:'响应过大',srOFFLINE:'网关离线',srFAILED:'搜索失败',srNOT_PINNED:'未固定搜索提供商',srNO_WEB:'搜索服务未连接',
         title: 'LLM · 客户端', enabled: '启用 Tailscale 隧道', peer: '网关 Tailscale IPv4',
         help: '首次登录请启用隧道，地址留空并保存。登录 Tailscale，将本机 IP 告知网关管理员，再输入网关 IP 并保存。',
         where: '在输入框下方点击模型 → 远程模型。', unavailable: '不可用',
@@ -487,6 +509,62 @@ window.__ModuleLoader__.load({
             pausedUntil>now && h('span',{style:{color:accent}},`${t('loadPause')} ${new Date(pausedUntil).toLocaleTimeString()}`)))))
     }
 
+    function Permissions({data,t,busy,setBusy,savedPatch}) {
+      const [models,setModels]=useState(null), [edit,setEdit]=useState(null), [message,setMessage]=useState('')
+      const [pending,setPending]=useState(''),controller=useRef(null)
+      useEffect(()=>()=>controller.current?.abort(),[])
+      const policy=edit??data.mixed,search=data.search
+      const same=(a,b)=>a.provider===b.provider && a.model===b.model
+      async function run(action) {
+        if (busy) return
+        setBusy(true);setPending(action);setMessage('')
+        const abort=controller.current=new AbortController()
+        try {
+          const query=action==='lookup'?'?mixedModels':action==='check'?'?searchCheck':''
+          const body=query?undefined:action==='mixed'?{action,mixed:policy}:{action:'searchPolicy',search:{revision:search.revision,enabled:!search.enabled}}
+          const result=await request(query,AbortSignal.any([abort.signal,AbortSignal.timeout(30000)]),body,data.nonce)
+          if (abort.signal.aborted) return
+          if (query && result.nonce!==data.nonce) throw Error()
+          if (query && action==='lookup') setModels(result.mixedModels)
+          else if (result.mixed) {savedPatch({mixed:result.mixed});setEdit(null)}
+          else if (result.search) savedPatch({search:result.search})
+          else throw Error()
+          if (body) setMessage('saved')
+        } catch {if (!abort.signal.aborted) setMessage(['lookup','mixed'].includes(action)?'mixFail':'searchFail')}
+        finally {setBusy(false);setPending('')}
+      }
+      function change(patch){setEdit({...policy,...patch});setMessage('')}
+      const entries=[...(models??[]),...policy.routes.filter(r=>!models?.some(m=>same(r,m))).map(r=>({...r,stale:true}))]
+      const label=id=>id==='unknown'?t('searchUnknown'):id
+      const feedback=message && (message==='saved'?h('span',{role:'status'},t(message)):alert(t(message)))
+      const conflict=edit && edit.revision!==data.mixed.revision
+      return h('div',{style:stack},
+        h('div',{style:{...stack,borderTop:border,paddingTop:14}},
+          h('label',{style:row},h('input',{type:'checkbox',role:'switch',checked:policy.enabled,disabled:busy,onChange:e=>change({enabled:e.target.checked})}),h('strong',null,t('mixTitle'))),
+          h('div',{style:muted},t('mixHint')),
+          policy.enabled && h('div',{style:stack},h('div',{style:row},button(t('mixFind'),()=>run('lookup'),busy),button(t('mixReset'),()=>change({routes:[]}),busy||!policy.routes.length)),
+            pending==='lookup' && progress(),models?.length===0 && h('span',{role:'status'},t('mixEmpty')),
+            entries.map(m=>{
+              const {provider,model}=m,value=policy.routes.find(r=>same(m,r))?.mode??'no'
+              return h('label',{key:JSON.stringify([provider,model]),style:stack},h('bdi',null,provider,' / ',model,' · ',m.stale?(models?t('unavailable'):t('mixFind')):m.efforts.join(', ')||'—'),
+                h('select',{style:field,value,disabled:busy,onChange:e=>{
+                  const routes=policy.routes.filter(r=>!same(r,m)),mode=e.target.value
+                  if (mode!=='no') routes.push({provider,model,mode});change({routes})
+                }},h('option',{value:'no'},t('mixNo')),(!m.onceOnly || value==='explicit') && h('option',{value:'explicit',disabled:!!m.stale},t('mixYes')),h('option',{value:'once',disabled:!!m.stale},t('mixOnce'))))
+            }),h('div',{style:muted},t('mixApproval'))),
+          h('div',{style:row},button(t('mixSave'),()=>run('mixed'),busy||!edit||conflict,true),edit && button(t('refresh'),()=>{setEdit(null);setModels(null);setMessage('')},busy)),
+          conflict && alert(t('mixFail')),pending==='mixed' && progress()),
+        message!=='searchFail' && feedback,
+        search && h('div',{style:{...stack,borderTop:border,paddingTop:14}},
+          h('strong',null,t('searchTitle'),' · ',search.enabled?t('enabledSearch'):t('srOFF')),
+          h('div',{style:muted},t('searchGuide')),
+          h('div',{role:'status'},search.registered && t('searchRegistered')+' · ',t('searchSelection'),': ',label(search.selected),' / ',label(search.fetch)),
+          h('div',{role:'status'},t('sr'+search.support)),
+          h('div',{style:row},button(t('searchCheck'),()=>run('check'),busy),button(t(search.enabled?'searchStop':'searchEnable'),()=>run('toggle'),busy||!search.enabled && (search.support!=='OK'||search.selected!=='llm-tunnel-chatgpt'),true)),
+          ['check','toggle'].includes(pending) && progress(),message==='searchFail' && feedback,
+          search.last && h('div',{style:muted},`${t('stage'+search.last.stage)} · ${search.last.code==='OK'?'OK':t('sr'+search.last.code)} · #${search.last.slot??'—'} · ${search.last.ms} ms · ${t('searchCount')}: ${search.last.count}`)))
+    }
+
     function Settings({ t }) {
       const { data, loading, refresh, savedDefault, savedPatch } = useSnapshot(false, true)
       const [agentBusy,setAgentBusy] = useState(false)
@@ -539,6 +617,7 @@ window.__ModuleLoader__.load({
           h('div', { style: row }, button(t('save'), save, saving || agentBusy || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
           feedback && feedback !== 'saved' && alert(t(feedback))),
         h(AgentSettings,{data,t,busy:saving||agentBusy,setBusy:setAgentBusy,onRefresh:refresh,savedPatch}),
+        data?.mixed && h(Permissions,{key:data.nonce,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,savedPatch}),
         data?.loadPolicy && h(LoadSettings,{key:`load:${data.nonce}`,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,savedPatch,refresh}),
         h('div', { style: { borderTop: border, paddingTop: 12 } }, h('strong', null, t('where')), ' ', t('hint'), ' ', t('notice')))
     }

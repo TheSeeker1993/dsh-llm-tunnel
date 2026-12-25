@@ -108,6 +108,7 @@ export function supervise(start) {
     },
     catalog:signal => rpc('catalog', [signal]),
     ping:signal => rpc('ping', [signal]),
+    search:(payload,signal,verify) => rpc('search', [payload,signal,verify]),
     reset:(account, confirmation, signal) => rpc('reset', [account, confirmation, signal]),
     resets:(account, signal) => rpc('resets', [account, signal]),
     refreshPolicy:() => current?.bridge.refreshPolicy(),
