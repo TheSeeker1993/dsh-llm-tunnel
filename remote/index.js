@@ -27,6 +27,7 @@ export async function* routeAttachments(options, next, adapter) {
 }
 
 function attachmentFailure(error) {
+  if (error?.code==='REMOTE_UNCERTAIN') return {code:'REMOTE_UNCERTAIN',message:'Связь прервалась после отправки. Результат неизвестен; автоматический повтор отключён.'}
   if (isPreflightError(error)) return {code:error.code,message:error.message}
   if (error instanceof AttachmentError) return {code:'REMOTE_ATTACHMENT',message:error.message}
   const message=error?.message
@@ -54,6 +55,7 @@ const json = (body, status = 200) => Response.json(body, { status, headers: { 'c
 export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
   const nonce = randomBytes(32).toString('hex')
   const entry = ctx.fiber.entry
+  let saving = false
   return {
     path: '/api/dsh-llm-remote', methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
@@ -101,10 +103,13 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         if (typeof body?.enabled !== 'boolean' || !validPeer(body.peer)) return json({ error: 'invalid' }, 400)
         const editor = ctx.get('configEditor')
         if (!entry || !editor) return json({ error: 'saveFailed' }, 409)
+        if (saving || request.signal.aborted) return json({ error: 'saveFailed' }, 409)
+        saving = true
         try {
           await editor.edit(entry, current => ({ ...current, enabled: body.enabled, peer: body.peer }))
           return json({ ok: true })
         } catch { return json({ error: 'saveFailed' }, 409) }
+        finally { saving = false }
       }
       const query = new URL(request.url).searchParams
       if (query.has('searchCheck')) return json({nonce,search:await agents.search.inspect(request.signal)})
@@ -131,7 +136,7 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
   }
 }
 
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   return mount(ctx, config, async options => {
     const {createBridge}=await import('./bridge.js')
     return supervise(()=>createBridge(ctx,options))
@@ -154,11 +159,17 @@ export async function mount(ctx, config = {}, start) {
   let agents
   const loadPolicy=()=>agents?.load.get()??defaultLoad
   const bridge = enabled ? await start({ mode: 'remote', peer, loadPolicy }) : undefined
+  // The host may unload this fiber while start() is suspended. Register
+  // cleanup before installing any hooks or reading further services.
+  if (ctx.fiber?.signal?.aborted) { await bridge?.close(); return }
+  let remote
+  try {
+    ctx.effect(() => () => remote ? remote.close() : bridge?.close(), 'LLM remote: tunnel')
+  } catch (error) { await bridge?.close(); throw error }
   const steps=enabled && peer && ctx.storageDomain ? trackSteps(ctx) : undefined
-  const remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
+  remote = createRemote(LlmAdapter, bridge, peer, () => ctx.emit('llm/models-updated', provider),
     () => ctx.get('subagentModelSelection')?.defaultRoute(), options=>isLead(ctx,options),
     {LlmError,steps,allowed:()=>ctx.get('subagentModelSelection')?.allowedRoutes()})
-  ctx.effect(() => () => remote.close(), 'LLM remote: tunnel')
   if (enabled) ctx.on('llm/stream', (options,next)=>routeAttachments(options,next,remote.adapter))
   agents=ctx.storageDomain ? await installAgentPreferences(ctx,remote) : undefined
   if (agents) agents.search=installSearch(ctx,remote,bridge,agents.table)

@@ -144,6 +144,8 @@ test('local routes stay available even during enrollment; only remote attachment
 
 test('image calls preserve upstream failures; local I/O and transport are not conflated',async()=>{
   const options={provider,messages:[{content:[{type:'image'}]}]}
+  const [lost]=await collect(routeAttachments(options,null,{async *stream(){throw Object.assign(Error('SECRET'),{code:'REMOTE_UNCERTAIN'})}}))
+  assert.equal(lost.reason.failure.code,'REMOTE_UNCERTAIN');assert.doesNotMatch(lost.reason.failure.message,/SECRET/)
   const upstream={type:'finish',reason:{kind:'error',failure:{code:'CONTEXT_WINDOW_EXCEEDED',message:'context'}}}
   assert.deepEqual(await collect(routeAttachments(options,null,{async *stream(){yield upstream}})),[upstream])
   for (const [message,code] of [['Remote LLM disconnected','TRANSPORT'],['Шлюз занят. Повторите позже.','RATE_LIMIT'],
@@ -173,6 +175,27 @@ test('owner settings: nonce, peer validation, bounded projection, trusted login 
   assert.equal((await get()).url, undefined)
   bridge.status = () => ({ state: 'login', url: 'https://login.tailscale.com/a' })
   assert.equal((await get()).url, 'https://login.tailscale.com/a')
+})
+
+test('unloading during bridge startup closes the orphan before adapter registration', async () => {
+  const controller = new AbortController()
+  let closed=0
+  const ctx={fiber:{signal:controller.signal},loader:{import:async()=>({LlmAdapter:class {}})}}
+  await mount(ctx,{enabled:true,peer},async()=>{controller.abort();return {close(){closed++}}})
+  assert.equal(closed,1)
+})
+
+test('concurrent peer edits cannot race a live activation', async () => {
+  const {bridge,remote}=fixture()
+  const wait=Promise.withResolvers(), entered=Promise.withResolvers()
+  let calls=0
+  const route=settingsRoute({fiber:{entry:{}},get:()=>({edit(){calls++;entered.resolve();return wait.promise}})}, {},bridge,remote)
+  const url='http://localhost/api/dsh-llm-remote'
+  const {nonce}=await (await route.fetch(new Request(url))).json()
+  const post=ip=>route.fetch(new Request(url,{method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},body:JSON.stringify({enabled:true,peer:ip})}))
+  const first=post(peer);await entered.promise
+  assert.equal((await post('100.64.1.3')).status,409);assert.equal(calls,1)
+  wait.resolve();assert.equal((await first).status,200)
 })
 
 test('closed picker can read live status without triggering quota refresh', async () => {

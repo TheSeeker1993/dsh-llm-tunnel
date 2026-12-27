@@ -25,9 +25,10 @@ async function setup() {
     async *stream(id,o){sent.push([id,o.model,o.reasoningEffort]);yield {type:'finish',reason:{kind:'stop'}}}}
   const remote=createRemote(class {},bridge,'100.64.1.1',()=>{},undefined,undefined,{attempts:0,allowed:()=>state.allowed})
   const [a,b]=(await remote.read()).rows.map(r=>r.models.map(m=>m.id))
+  state.allowed=[...a,...b].map(id=>({provider,model:id}))
   const A=makeAgent('chat-A',pair(a[0],'persistent')),B=makeAgent('chat-B',pair(b[0]))
   const agents=new Map([[A.id,A],[B.id,B]])
-  const hooks={}, services={agents,systemPrompt:{section:s=>{hooks.prompt=s.text}},subagentModelSelection:{allowedRoutes:()=>state.allowed}}
+  const hooks={}, services={agents,systemPrompt:{section:s=>{hooks.prompt=s.text}},subagentModelSelection:{allowedRoutes:()=>state.allowed,defaultRoute:()=>state.default}}
   const ctx={fiber:{},get:k=>services[k],on:(k,f)=>hooks[k]=f,effect:f=>f(),llm:{async resolveCallConfig(route){
     await remote.adapter.resolveModel(route.provider,route.model);return route
   }}}
@@ -35,8 +36,12 @@ async function setup() {
   const api=settingsRoute(ctx,{},bridge,remote,null,{get:()=>null})
   const request=async (body,nonce)=>api.fetch(new Request('http://localhost/api/dsh-llm-remote',body?{
     method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},body:JSON.stringify(body)}:{}))
-  async function spawn(parent,description='task',initial=pair(b[1],'persistent'),options={}) {
+  async function spawn(parent,description='task',initial=state.default??parent.model.current(),options={}) {
     const child=makeAgent('child',initial,parent.id,options.kind)
+    if (options.seeded) {
+      child.session.header.isSeeded=true
+      child.session.firstLiveSeq=child.session.inheritedEventCount=3
+    }
     const run=async()=>{
       await Promise.resolve()
       await hooks['agent/created']({agent:child,source:options.source??'startup'})
@@ -77,8 +82,8 @@ test('concurrent launches use independent model and depth selections, without ti
   assert.deepEqual(routes,[a,b].flatMap(keys=>levels.map(level=>pair(keys[0],level))))
   assert.deepEqual(await spawn(A,'[diagnostic] work'),pair(a[0]))
   assert.deepEqual(await spawn(A,`[${extra}:medium] work`),pair(a[4],'medium'))
-  assert.deepEqual(await spawn(A,'unmarked'),pair(a[1]))
-  assert.deepEqual(await spawn(A,'[QA:UE] geometry'),pair(a[1]))
+  assert.deepEqual(await spawn(A,'unmarked'),A.model.current())
+  assert.deepEqual(await spawn(A,'[QA:UE] geometry'),A.model.current())
   for(const tag of [`[${sol}:persistent]`,`[${extra}:max]`,`[${sol}--ctx-272k:low]`,'[gpt-unconfirmed]','[gpt-unknown:medium]']) {
     await assert.rejects(spawn(A,tag),/отменён/)
   }
@@ -86,15 +91,17 @@ test('concurrent launches use independent model and depth selections, without ti
 })
 test('native explicit and workflow routes cannot leak to a different account; effort is preserved',async()=>{
   const {a,b,A,spawn,state}=await setup()
-  for (const options of [{args:pair(a[1])},{tool:'workflow'}]) {
+  state.allowed=[pair(a[0]),pair(a[1]),pair(a[2])]
+  for (const options of [{args:pair(a[2])},{tool:'workflow'}]) {
     await assert.rejects(spawn(A,'task',pair(b[1]),options),/отменён/)
     await assert.rejects(spawn(A,'task',{provider:'local',model:'sol'},options),/отменён/)
-    assert.deepEqual(await spawn(A,'task',pair(a[2],'medium'),options),pair(a[1],'medium'))
-    assert.deepEqual(await spawn(A,'task',pair(a[0],'persistent'),options),pair(a[0],'persistent'))
+    assert.deepEqual(await spawn(A,'task',pair(a[2],'medium'),options),pair(options.args?a[2]:a[1],'medium'))
+    assert.deepEqual(await spawn(A,'task',pair(a[0],'persistent'),options.args?{args:pair(a[0])}:options),pair(a[0],'persistent'))
   }
   state.allowed=[pair(a[2])]
   await assert.rejects(spawn(A,`[${sol}:medium]`),/отменён/)
-  await assert.rejects(spawn(A,'task',pair(a[2]),{args:pair(a[2])}),/отменён/)
+  assert.deepEqual(await spawn(A,'task',pair(a[2]),{args:pair(a[2])}),pair(a[2]))
+  await assert.rejects(spawn(A,'task',pair(a[1]),{args:pair(a[1])}),/отменён/)
 })
 test('legacy ticket, toggle and write actions cannot redirect the next child',async()=>{
   const {a,b,A,spawn,request}=await setup()
@@ -103,12 +110,13 @@ test('legacy ticket, toggle and write actions cannot redirect the next child',as
   for (const action of ['ticket','autoAgents','agents']) {
     assert.equal((await request({action,sessionId:A.id,model:b[1]},data.nonce)).status,400)
   }
-  assert.deepEqual(await spawn(A),pair(a[1]))
+  assert.deepEqual(await spawn(A),A.model.current())
 })
 test('no change for resume, fork or local chat; loss of authorization or connection stops startup',async()=>{
   const {a,b,A,spawn,state,ctx}=await setup()
   const native=pair(b[1])
-  for (const options of [{kind:'fork',tool:'subagent_fork'},{source:'resume'}]) assert.deepEqual(await spawn(A,'task',native,options),native)
+  assert.deepEqual(await spawn(A,'task',native,{source:'resume'}),native)
+  await assert.rejects(spawn(A,'task',native,{kind:'fork',tool:'subagent_fork'}),/отменён/)
   const local=makeAgent('local',{provider:'local',model:'local'})
   assert.deepEqual(await spawn(local,'task',native),native)
   state.state='disconnected';await assert.rejects(spawn(A),{code:'REMOTE_OFFLINE'})
@@ -116,11 +124,59 @@ test('no change for resume, fork or local chat; loss of authorization or connect
   ctx.llm.resolveCallConfig=async r=>{state.allowed=[pair(a[0])];return r}
   await assert.rejects(spawn(A,`[${sol}:medium]`),/отменён/)
 })
+test('fresh default, inherited reasoning, explicit window and profile precedence are independent on every delegation',async()=>{
+  const {a,b,A,B,state,spawn,ctx}=await setup()
+  const inherited=pair(a[3],'xhigh'); A.model.select(inherited)
+  assert.deepEqual(await spawn(A),inherited)
+  state.default={provider,model:a[1]}
+  assert.deepEqual(await spawn(A,'[diagnostic] task'),state.default)
+  await assert.rejects(spawn(B),/отменён/)
+  state.allowed=[pair(a[0]),pair(b[1]),pair(sol)]
+  const args={provider,model:a[0],reasoning_effort:'low'}
+  assert.deepEqual(await spawn(A,'[medium]',pair(a[0],'low'),{args}),pair(a[0],'low'))
+  await assert.rejects(spawn(A,'task',pair(a[0],'xhigh'),{args}),/отменён/)
+  await assert.rejects(spawn(A,'task',pair(b[1]),{args:pair(b[1])}),/отменён/)
+  state.default={provider,model:sol}
+  assert.deepEqual(await spawn(B,'[diagnostic]'),pair(b[1]))
+  state.default={provider:'deepseek',model:'flash'}
+  await assert.rejects(spawn(A),/отменён/)
+  state.default={provider,model:a[1]}
+  ctx.llm.resolveCallConfig=async r=>{state.default=undefined;return r}
+  await assert.rejects(spawn(A),/отменён/)
+})
+test('first-step seeded and empty forks preserve inheritance; no cross-slot or mixed history',async()=>{
+  const {a,b,A,state,spawn}=await setup()
+  for (const seeded of [true,false]) {
+    const options={kind:'fork',tool:'subagent_fork',seeded}
+    assert.deepEqual(await spawn(A,'[medium]',undefined,options),A.model.current())
+    state.allowed=[pair(sol),pair(b[1])]
+    const args={provider,model:sol,reasoning_effort:'medium'}
+    assert.deepEqual(await spawn(A,'[diagnostic]',pair(sol,'medium'),{...options,args}),pair(a[1],'medium'))
+    await assert.rejects(spawn(A,'task',pair(b[1]),{...options,args:pair(b[1])}),/отменён/)
+    const external={provider:'deepseek',model:'v4'}
+    await assert.rejects(spawn(A,'task',external,{...options,args:external}),/отменён/)
+  }
+})
 test('a temporary missing account report is not equivalent to unrestricted access',async()=>{
   const {remote,A,spawn,bridge}=await setup()
   bridge.catalog=async()=>[{...account('A'),agentCatalog:null}]
   await remote.read(undefined,true)
   await assert.rejects(spawn(A),{code:'REMOTE_CATALOG'})
+})
+
+test('description tags never expand disabled or revoked native grants; inheritance and Host default are independent',async()=>{
+  const {a,A,state,spawn,hooks,ctx}=await setup()
+  state.allowed=undefined
+  assert.doesNotMatch(hooks.prompt({session:A.session}),/gpt-6.2-sol/)
+  await assert.rejects(spawn(A,`[${sol}:low]`),/отменён/)
+  assert.deepEqual(await spawn(A,`[${astra}:high]`),pair(a[0]))
+  state.default={provider,model:a[1]}
+  assert.deepEqual(await spawn(A,'[diagnostic]'),state.default)
+  state.default=undefined;state.allowed=[pair(a[1])]
+  assert.deepEqual(await spawn(A),A.model.current())
+  await assert.rejects(spawn(A,`[${astra}:high]`),/отменён/)
+  ctx.llm.resolveCallConfig=async r=>{state.allowed=undefined;return r}
+  await assert.rejects(spawn(A,`[${sol}:low]`),/отменён/)
 })
 
 test('one approved family launches on each parent account, never through an unbound route',async()=>{
@@ -151,6 +207,12 @@ test('simultaneous native discovery is isolated by chat; outside discovery the n
   assert.equal(exact.id,sol);assert.equal(exact.context.contextWindow,500000)
   await assert.rejects(discover(B,()=>remote.adapter.resolveModel(provider,extra)))
   assert.ok((await remote.adapter.listModels()).some(m=>m.name.includes('Private label')))
+  state.allowed=undefined
+  const allA=await discover(A,()=>remote.adapter.listModels())
+  assert.ok(allA.length && allA.every(m=>remote.cachedAccount(m.id)?.id==='A'))
+  await assert.rejects(discover(A,()=>remote.adapter.resolveModel(provider,B.model.current().model)))
+  A.model.select(pair('remote-'+'f'.repeat(64)))
+  assert.deepEqual(await discover(A,()=>remote.adapter.listModels()),[])
 })
 
 test('typed routes require fresh account confirmation; stale catalogs, revocation and an unsupported depth fail closed',async()=>{

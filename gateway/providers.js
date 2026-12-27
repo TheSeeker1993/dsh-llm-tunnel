@@ -85,16 +85,59 @@ function quotaInfo(card) {
   return result
 }
 
-async function publicModels(llm, provider) {
+// Let each reader leave independently. Even a third-party provider which
+// ignores cancellation must not keep the next connection on a stuck promise.
+async function sharedRead(pool, key, signal, run) {
+  signal?.throwIfAborted()
+  let task = pool.get(key)
+  if (!task) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(unavailable()), 40000)
+    timeout.unref?.()
+    const stopped = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {once:true}))
+    task = {controller, readers:0}
+    pool.set(key, task)
+    task.promise = Promise.race([run(controller.signal), stopped]).finally(() => {
+      clearTimeout(timeout)
+      if (pool.get(key) === task) pool.delete(key)
+    })
+  }
+  task.readers++
+  let abort
+  try {
+    if (!signal) return await task.promise
+    const stopped = new Promise((_, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, {once:true})
+      if (signal.aborted) abort()
+    })
+    return await Promise.race([task.promise, stopped])
+  } finally {
+    if (abort) signal.removeEventListener('abort', abort)
+    if (!--task.readers && pool.get(key) === task) {
+      pool.delete(key)
+      task.controller.abort()
+    }
+  }
+}
+
+async function publicModels(llm, provider, signal) {
+  signal?.throwIfAborted()
   const models = await llm.listModels(provider)
-  return Promise.all(models.filter(m => m?.provider === provider && text(m.id, 512)).map(async m => {
+  signal?.throwIfAborted()
+  const resolvedModels = await Promise.all(models.filter(m => m?.provider === provider && text(m.id, 512)).map(async m => {
     const result = { id: m.id, name: text(m.name) ? m.name : m.id }
-    const resolved = await llm.resolveModelInfo(provider, m.id).catch(() => undefined)
+    const resolved = await llm.resolveModelInfo(provider, m.id, signal).catch(() => undefined)
     const info = resolved?.provider === provider && resolved.id === m.id ? resolved : undefined
+    if (!info) return // an unresolved listing is not a usable exact route
     if (Array.isArray(info?.inputModalities)) result.inputModalities = info.inputModalities.filter(v => v === 'text' || v === 'image')
-    if (!info) return result
     const size = info.context?.contextWindow
     if (Number.isSafeInteger(size) && size > 0) result.context = { contextWindow: size }
+    // Not the pi-ai capability maxTokens: only a configured request default.
+    if (Number.isSafeInteger(info.defaultMaxTokens) && info.defaultMaxTokens > 0) result.defaultMaxTokens = info.defaultMaxTokens
+    if (info.systemPromptUpdate === 'in-history') result.systemPromptUpdate = 'in-history'
+    // Do not request two projections of deferred tool history. In particular
+    // addition-only rebasing may discard earlier activation records.
     const reasoning = info.reasoning
     if (Array.isArray(reasoning?.efforts)) {
       const efforts = reasoning.efforts.filter(e => text(e?.id, 64))
@@ -106,6 +149,8 @@ async function publicModels(llm, provider) {
     }
     return result
   }))
+  signal?.throwIfAborted()
+  return resolvedModels.filter(Boolean)
 }
 
 export function createProviders(ctx, allowedProviders = []) {
@@ -117,28 +162,30 @@ export function createProviders(ctx, allowedProviders = []) {
   const routes = () => llm.listProviders().filter(p => text(p?.id, 503) && (p.id === CHAT || allowed.has(p.id)))
   const handler = connection.createSharedFetchHandler('/api')
   // In-process only. Neither paths nor request bodies come from the remote peer.
-  async function local(path, selection, csrf) {
-    const request = new Request(`http://localhost/api/chatgpt-${path}`, selection && {
+  async function local(path, selection, csrf, signal) {
+    signal?.throwIfAborted()
+    const request = new Request(`http://localhost/api/chatgpt-${path}`, { signal, ...(selection && {
       method: 'POST', headers: { 'content-type': 'application/json', ...(csrf && { 'x-chatgpt-reset-csrf': csrf }) }, body: JSON.stringify(selection),
-    })
+    }) })
     const response = await handler.fetch(request, connection.browserPeer)
+    signal?.throwIfAborted()
     if (!response.ok) throw unavailable()
     return response.json()
   }
 
-  const reportFor = id => local(`catalog-report?accountId=${encodeURIComponent(id)}`).catch(() => undefined)
-  async function list({ id: provider, name }) {
+  const reportFor = (id, signal) => local(`catalog-report?accountId=${encodeURIComponent(id)}`, undefined, undefined, signal).catch(() => undefined)
+  async function list({ id: provider, name }, signal) {
     if (provider !== CHAT) {
-      const models = await publicModels(llm, provider)
+      const models = await publicModels(llm, provider, signal)
       return models.length ? [{ id: `provider:${provider}`, provider, label: text(name) ? name : provider, models }] : []
     }
-    const { accounts } = await local('accounts')
+    const { accounts } = await local('accounts', undefined, undefined, signal)
     const cards = await Promise.all(accounts.filter(configured).map(async row => {
-      const quota = await local(`quota?accountId=${encodeURIComponent(row.id)}`).then(quotaInfo, () => ({}))
-      return { row, quota, report: await reportFor(row.id) }
+      const quota = await local(`quota?accountId=${encodeURIComponent(row.id)}`, undefined, undefined, signal).then(quotaInfo, () => ({}))
+      return { row, quota, report: await reportFor(row.id, signal) }
     }))
     // The local reporter registers additional routes while fetching the cards.
-    const models = await publicModels(llm, provider)
+    const models = await publicModels(llm, provider, signal)
     if (!models.length) return []
     const registered = new Set(cards.flatMap(({ report }) => Array.isArray(report?.models)
       ? report.models.filter(m => m?.registration === 'registered').map(m => m.id) : []))
@@ -226,22 +273,23 @@ export function createProviders(ctx, allowedProviders = []) {
   // No DSH session is created. Multi-account holds a lease during generation.
   // Coalesce first use so concurrent calls cannot race two select operations.
   const pending = new Map()
-  async function bind(id, sessionId) {
-    let snapshot = await local(`accounts?sessionId=${sessionId}`)
+  async function bind(id, sessionId, select, signal) {
+    let snapshot = await local(`accounts?sessionId=${sessionId}`, undefined, undefined, signal)
     const present = data => data.accounts.some(a => configured(a) && a.id === id)
     if (!present(snapshot)) throw unavailable()
-    if (snapshot.sessionAccountId === null) {
-      snapshot = await local('accounts', { action: 'select', sessionId, accountId: id })
+    if (snapshot.sessionAccountId === null && select) {
+      snapshot = await local('accounts', { action: 'select', sessionId, accountId: id }, undefined, signal)
     }
     if (snapshot.sessionAccountId !== id || !present(snapshot)) throw unavailable()
     return sessionId
   }
-  function binding(id, remoteChat) {
+  function binding(id, remoteChat, select, signal) {
     if (remoteChat !== undefined && !hex64(remoteChat)) throw unavailable()
     const key = remoteChat === undefined ? id : JSON.stringify([id, remoteChat])
     const sessionId = 'tsnet_gateway_' + createHash('sha256').update(key).digest('hex')
-    if (!pending.has(sessionId)) pending.set(sessionId, bind(id, sessionId).finally(() => pending.delete(sessionId)))
-    return pending.get(sessionId)
+    // A sessionless auxiliary request may verify an existing binding, never
+    // initiate selection or join a concurrent first-use write.
+    return sharedRead(pending, `${select}:${sessionId}`, signal, stop => bind(id, sessionId, select, stop))
   }
 
   async function resolveRoute(accountId, model, signal) {
@@ -253,7 +301,7 @@ export function createProviders(ctx, allowedProviders = []) {
     return { id, provider }
   }
 
-  let loading
+  const loading = new Map()
   return {
     resets, reset,
     // Local ChatGPT children inherit via Multi-Account's parentSession. Never
@@ -268,16 +316,16 @@ export function createProviders(ctx, allowedProviders = []) {
     async localProfiles(id,signal) {
       if (!slot(id)) throw unavailable()
       signal?.throwIfAborted()
-      let report=await reportFor(id)
+      let report=await reportFor(id,signal)
       // The public report endpoint caches network failures for 10 seconds.
       // Retry the read only, never a generation or an account switch.
       if (['CATALOG_NETWORK','CATALOG_TIMEOUT'].includes(report?.error)) {
         await delay(11000,undefined,{signal})
-        report=await reportFor(id)
+        report=await reportFor(id,signal)
       }
       signal?.throwIfAborted()
       if (!report || report.error) throw Error('Не удалось проверить каталог ChatGPT на рабочем ПК. Повторите запуск после восстановления связи.')
-      const visible=accountModels(await publicModels(llm,CHAT),report)
+      const visible=accountModels(await publicModels(llm,CHAT,signal),report)
       const confirmed=agentCatalog(visible,report)??[]
       return {id,provider:CHAT,routeProvider:CHAT,models:visible.map(m=>({
         id:m.id,originalId:m.id,reasoning:m.reasoning,context:m.context,
@@ -292,12 +340,14 @@ export function createProviders(ctx, allowedProviders = []) {
       if (info?.provider !== provider || info.id !== model ||
           !Array.isArray(info.inputModalities) || !info.inputModalities.includes('image')) throw unavailable()
     },
-    async catalog() {
+    async catalog(signal) {
       // An absent or broken plugin should not suppress unrelated allowed routes.
       // Share concurrent quota lookups, but never cache a stale account list.
-      loading ??= Promise.all(routes().map(route => list(route).catch(() => [])))
-        .finally(() => { loading = undefined })
-      return (await loading).flat()
+      return sharedRead(loading, 'catalog', signal, async stop => {
+        const result = await Promise.all(routes().map(route => list(route, stop).catch(() => [])))
+        stop.throwIfAborted()
+        return result.flat()
+      })
     },
     async *stream(accountId, options) {
       const { model, signal, reasoningEffort, temperature, maxTokens, stop } = options
@@ -308,11 +358,14 @@ export function createProviders(ctx, allowedProviders = []) {
       if (options.messages.some(message => message.content?.some(block => block.type === 'image')) &&
           (!Array.isArray(call.inputModalities) || !call.inputModalities.includes('image'))) throw unavailable()
       signal?.throwIfAborted()
-      const sessionId = provider === CHAT ? await binding(id, reasoningEffort === 'persistent' ? options.sessionId : undefined) : undefined
+      const {hasSession, ...request} = options
+      // Older clients omit the marker on ordinary conversation turns.
+      const select = hasSession === true || (hasSession === undefined && options.purpose === undefined)
+      const sessionId = provider === CHAT ? await binding(id, reasoningEffort === 'persistent' ? options.sessionId : undefined, select, signal) : undefined
       signal?.throwIfAborted()
       const messages = options.messages.map(message => message.role === 'assistant' && message.source?.replayState !== undefined
         ? { ...message, source: { ...message.source, provider } } : message)
-      yield* call.stream({ ...options, ...call.config, messages, sessionId, signal })
+      yield* call.stream({ ...request, ...call.config, messages, sessionId, signal })
     },
   }
 }

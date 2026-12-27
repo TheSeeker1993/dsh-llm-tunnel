@@ -1,0 +1,68 @@
+name: Windows packages
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.22.3'
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: transport/go.mod
+          cache: false
+      - name: Test and verify packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory .tools
+          New-Item -ItemType Junction -Path .tools/go -Target (go env GOROOT)
+          ./release.ps1
+          ./shared/stand.ps1 -Install
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tunnel
+          if-no-files-found: error
+          path: |
+            dist/*.tgz
+            dist/SHA256SUMS.txt
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: tunnel
+          path: dist
+      - name: Publish verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(jq -r .version gateway/package.json)
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$version" = "$(jq -r .version remote/package.json)"
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          awk -v v="$version" '/^## / { if (p) exit; p=($2==v) } p' CHANGELOG.md > notes.md
+          test -s notes.md
+          printf '\n[Инструкции](https://github.com/%s/blob/%s/README.md) · SHA-256:\n\n```\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
+          tr -d '\r' < dist/SHA256SUMS.txt >> notes.md
+          echo '```' >> notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "LLM Tunnel $version" --notes-file notes.md dist/dsh-llm-{gateway,remote}-"$version".tgz dist/SHA256SUMS.txt

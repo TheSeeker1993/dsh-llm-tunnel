@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 // The DSH retry executor owns the timer, durable counter, cancellation and
 // resampling of the failed model step. Never replay a stream or a tool here.
@@ -74,29 +76,78 @@ function policyFor(count) {
     initialDelayMs:2500, maxDelayMs:30000, jitterRatio:0.2})
 }
 
-export function installRetries(ctx, readPolicy = () => ({})) {
+// Select one waterfall only. The CLI manifest exists even when agents has not
+// activated yet. In embedded hosts, the old registry exposed register(),
+// removed with the factory migration (createFromData exists on both APIs).
+function finishEvents(ctx) {
+  const dir=process.env.DSH_INSTALL_DIR
+  if (dir) {
+    try {
+      const {name,version}=JSON.parse(readFileSync(join(dir,'package.json'),'utf8'))
+      if (name==='@deepseek-ai/dsh' && /^0\.\d+\./.test(version)) return Number(version.split('.')[1])>=4
+    } catch { /* No CLI in an embedded runtime. */ }
+  }
+  return typeof ctx.get?.('agents')?.register!=='function'
+}
+
+export function installRetries(ctx, readPolicy = () => ({}), modern = finishEvents(ctx)) {
   // Positive limit changes apply next step. Zero is the live stop switch;
   // keep the existing durable counter if retries are subsequently enabled.
   const steps = new WeakMap()
-  return ctx.on('agent/request-error', async (event, next) => {
-    const {agent, turn, step, failure, retryPolicy:original, signal} = event
-    if (event.provider !== provider || signal.aborted || original?.mode !== 'normal') return next()
+  const lifetime = new AbortController()
+  ctx.effect?.(()=>()=>lifetime.abort(), 'LLM remote: cancel retry waits')
+  return ctx.on(modern?'agent/request-finish':'agent/request-error', async (event, next) => {
+    const {agent, turn, step, reason, retryPolicy:original, signal} = event
+    if ((modern?event.config?.provider:event.provider)!==provider) return next()
+    if (modern && reason?.kind!=='error' && reason?.kind!=='aborted') return next()
+    const failure=modern?reason.failure:event.failure
+    // dsh-llm-retry considers aborted finishes too, even when the turn is
+    // still live. Never let a transient-looking abort trigger another call.
+    if (signal?.aborted || lifetime.signal.aborted || reason?.kind==='aborted' || !failure || failure.code==='ABORTED' || failure.code==='REMOTE_UNCERTAIN') {
+      event.retryPolicy=undefined
+      try {
+        const decision=await next()
+        return decision?.kind==='retry' ? undefined : decision
+      } finally { event.retryPolicy=original }
+    }
+    // The 0.4 executor's "always" retries even permanent failures. Use the
+    // bounded tunnel policy instead; never manufacture a policy for preflight.
+    const unbounded=original?.mode==='always'
+    if (!unbounded && original?.mode !== 'normal') return next()
     // Both hooks use prepend. If the legacy hook ran first, its temporary
     // policy replaces the native default for the duration of this call.
     const native = matches(original, 5, 500, 10000, 0.1, nativeDefaults)
     const wrapped = matches(original, 10, 2000, 30000, 0, legacyDefaults)
-    if (!native && !wrapped && original.maxRetries !== 0) return next()
+    // DSH can synthesize EMPTY_RESPONSE after the last wire frame. A usage
+    // counter on the finish event still proves that this attempt may be billed.
+    const spent=Object.values(event.usage??{}).some(n=>typeof n==='number' && n>0)
+    const code = spent ? undefined : eligible(failure)
+    if (code && !unbounded && !native && !wrapped && original.maxRetries !== 0) return next()
     const configured = readPolicy()?.retries ?? 10
     const count = Number.isInteger(configured) && configured >= 0 && configured <= 10 ? configured : 0
-    const code = eligible(failure)
     const prior = steps.get(agent)
     const policy = prior && prior.turn === turn && prior.step === step ? prior.policy : policyFor(count)
     if (agent && prior?.policy !== policy) steps.set(agent, {turn, step, policy})
     // An absent policy tells both executors to delegate. This preserves other
     // recoveries such as context compaction without retrying the same input.
-    event.retryPolicy = code && count && original.maxRetries ? policy : undefined
-    if (event.retryPolicy && code !== failure.code) event.failure = {...failure, code}
-    try { return await next() }
-    finally { event.retryPolicy = original; event.failure = failure }
+    event.retryPolicy = code && count && (unbounded || original.maxRetries) ? policy : undefined
+    if (event.retryPolicy && signal) event.signal=AbortSignal.any([signal,lifetime.signal])
+    const normalize=event.retryPolicy && code !== failure.code
+    if (normalize) {
+      if (modern) event.reason={...reason,failure:{...failure,code}}
+      else event.failure={...failure,code}
+    }
+    try {
+      const decision=await next()
+      if (!signal?.aborted && !lifetime.signal.aborted) return decision
+    }
+    finally {
+      event.signal=signal
+      event.retryPolicy = original
+      if (normalize) {
+        if (modern) event.reason=reason
+        else event.failure=failure
+      }
+    }
   }, {prepend:true})
 }

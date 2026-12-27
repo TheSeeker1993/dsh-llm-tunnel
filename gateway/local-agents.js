@@ -6,7 +6,7 @@ export function localAgents(ctx,providers) {
   const hints=new WeakMap()
   installRouting(ctx,{
     provider:'chatgpt-session',name:'llm-gateway-subagent-routing',
-    coldHint:'For independent subagent calls on this local ChatGPT account, choose the requested model and reasoning depth in the subagent description prefix, e.g. [gpt-6.2-sol:medium] or [gpt-6.3-astra:high]. Omit provider, model and reasoning_effort. These profiles are separate from global list_subagent_models. The host checks availability on this account at launch. Only standard windows are used (GPT-6.2 Sol 500K, GPT-6.3 Astra 272K), not the parent override. Use max, ultra or persistent only when requested.',
+    coldHint:'For a new independent subagent, a native selection or configured child default takes precedence. Without those, omit route fields and use a description prefix for a standard-window profile, e.g. [gpt-6.2-sol:medium] or [gpt-6.3-astra:high]. No prefix inherits the actual parent route and depth. The host checks availability on this account at launch. Use max, ultra or persistent only when requested.',
     cached(parent,key) {
       const hint=hints.get(parent)
       if (hint?.key===key && hint.until>Date.now()) return hint.row

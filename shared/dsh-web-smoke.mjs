@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {installSearch,searchId} from '../remote/search.js'
 globalThis.fetch=()=>{throw Error('Network disabled')}
-const base=pathToFileURL(process.resourcesPath+'/app.asar/dsh/node_modules/@deepseek-ai/')
+const root=process.argv[2] || (process.resourcesPath && resolve(process.resourcesPath,'app.asar/dsh/node_modules'))
+if(!root) throw Error('Usage: node shared/dsh-web-smoke.mjs <isolated node_modules>')
+const base=pathToFileURL(resolve(root,'@deepseek-ai')+'/')
 const load=n=>import(new URL(n+'/lib/index.js',base))
 const [{Context},w,tools]=await Promise.all(['cordis','dsh-web','dsh-tool-web'].map(load))
 const ctx=new Context(),settings={searchProvider:searchId,fetchProvider:'http'}
@@ -10,10 +13,10 @@ const web=new w.WebRuntime(ctx,{searchProvider:{get:()=>settings.searchProvider}
 const counters={searchAPI:0,official:0,fetchAPI:0,http:0,slot:0,aborted:0}
 for (const [id,k] of [['deepseek-search-api','searchAPI'],['deepseek-official','official']]) web.registerSearchProvider({id,available:()=>true,search:async()=>{counters[k]++;throw Error()}})
 for (const [id,k] of [['deepseek-fetch-api','fetchAPI'],['http','http']]) web.registerFetchProvider({id,available:()=>true,fetch:async()=>{counters[k]++;return {status:200}}})
-const route={provider:'llm-remote',model:'test'}
+const route={provider:'llm-remote',model:'remote-'+'1'.repeat(64)}
 const agent={id:'a',session:{requestContext:()=>route,seq:0,snapshotEvents:()=>[]},model:{current:()=>route}}
 const agents={list:()=>[],get:()=>agent},db=new Map();db.put=async(k,v)=>db.set(k,v)
-const row={id:'chatgpt:A',provider:'chatgpt-session',models:[{id:'test'}],search:{binding:'a'.repeat(64)}}
+const row={id:'chatgpt:A',provider:'chatgpt-session',models:[{id:route.model}],search:{binding:'a'.repeat(64)}}
 const remote={epoch:()=>1,available:()=>true,cachedAccount:()=>row,agentRead:async()=>({rows:[row]})}
 const bridge={status:()=>({features:['gpt-search-v1']}),async search(payload,signal,verify){
   verify();counters.slot++

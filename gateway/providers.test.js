@@ -210,13 +210,14 @@ test('local workers use the native standard model and exact depth, never create 
   f.llm.listModels=async provider=>[small,sol,astra].map(id=>({provider,id,name:id}))
   f.llm.resolveModelInfo=async (provider,id)=>({provider,id,context:{contextWindow:id===sol?500000:272000},
     reasoning:{efforts:['low','medium','high'].map(id=>({id,name:id})),defaultEffort:'high'}})
-  const hooks={},parents=new Map(),settings={}
+  const allowed=[{provider:chat,model:sol},{provider:chat,model:astra}]
+  const hooks={},parents=new Map(),settings={allowed}
   const services={agents:parents,systemPrompt:{section:s=>{hooks.prompt=s.text}},subagentModelSelection:{allowedRoutes:()=>settings.allowed}}
   const ctx={get:key=>services[key],effect:f=>f(),on:(k,f)=>hooks[k]=f,llm:{resolveCallConfig:async route=>route}}
   localAgents(ctx,f)
   const route=(model,reasoningEffort)=>({provider:chat,model,reasoningEffort})
   const make=(id,model,account)=>{
-    const p={id,session:{id},model:{current:()=>route(model,'high')}}
+    const p={id,session:{id,seq:0,snapshotEvents:()=>[]},model:{current:()=>route(model,'high')}}
     parents.set(id,p);f.bindings.set(id,account);return p
   }
   const a=make('work-a',small,'a'),b=make('work-b',astra,'b')
@@ -224,7 +225,7 @@ test('local workers use the native standard model and exact depth, never create 
     let chosen
     const child={id:'worker-'+parent.id,model:{current:parent.model.current,select:v=>{chosen=v}},session:{firstLiveSeq:0,
       header:{origin:'subagent',parentSession:parent.id},ownEvents:()=>[{type:'subagent/descriptor',data:{mode:'continuable',provider:kind}}]}}
-    await hooks['tools/execute']({name:'subagent',agent:parent,arguments:{description:`[${tag}] test`}},()=>hooks['agent/created']({agent:child,source:'startup'}))
+    await hooks['tools/execute']({name:kind==='fork'?'subagent_fork':'subagent',agent:parent,arguments:{description:`[${tag}] test`}},()=>hooks['agent/created']({agent:child,source:'startup'}))
     return chosen
   }
   assert.match(hooks.prompt({session:a.session}),/gpt-6.2-sol:medium/)
@@ -236,7 +237,8 @@ test('local workers use the native standard model and exact depth, never create 
   await assert.rejects(launch(a,small+':medium'),/отменён/)
   assert.equal(await launch(a,sol+':medium','fork'),undefined)
   settings.allowed=[route(small,'medium')];await assert.rejects(launch(a,sol+':medium'),/отменён/)
-  settings.allowed=undefined;f.bindings.set('worker-work-a','b');await assert.rejects(launch(a,sol+':medium'),/отменён/)
+  settings.allowed=undefined;await assert.rejects(launch(a,sol+':medium'),/отменён/)
+  settings.allowed=allowed;f.bindings.set('worker-work-a','b');await assert.rejects(launch(a,sol+':medium'),/отменён/)
   f.bindings.delete('worker-work-a');ctx.llm.resolveCallConfig=async r=>{f.bindings.set(a.id,'b');return r}
   await assert.rejects(launch(a,sol+':medium'),/отменён/)
   assert.equal(f.writes.length+f.calls.length,0)
@@ -336,4 +338,54 @@ test('media preflight checks exact configured slot and actual modality without c
   f.llm.prepareCall = async config => ({...await prepare(config), inputModalities:['image']})
   await collect(f.stream('chatgpt:a', args))
   assert.equal(f.calls.length, 1)
+})
+
+test('sessionless auxiliary reads require a pre-existing exact binding and never select a slot', async () => {
+  const f = fixture()
+  const ask = (slot, purpose, hasSession) => collect(f.stream('chatgpt:'+slot, {...options, purpose, hasSession, maxTokens:480}))
+  await assert.rejects(ask('a',undefined,false), {code:'REMOTE_ROUTE'})
+  await assert.rejects(ask('a','translation'), {code:'REMOTE_ROUTE'})
+  await assert.rejects(ask('a','timeline-report','yes'), {code:'REMOTE_ROUTE'})
+  assert.equal(f.writes.length + f.calls.length, 0)
+  await ask('a','session-title',true)
+  await ask('a','timeline-report',true)
+  await ask('a','translation')
+  await assert.rejects(ask('b','translation'), {code:'REMOTE_ROUTE'})
+  assert.equal(f.writes.length, 1)
+  assert.deepEqual(f.calls.map(c=>c.purpose), ['session-title','timeline-report','translation'])
+  assert.ok(f.calls.every(c=>c.sessionId===f.writes[0] && c.maxTokens===480 && !('hasSession' in c)))
+  f.bindings.set(f.writes[0],'b')
+  await assert.rejects(ask('a','translation'), {code:'REMOTE_ROUTE'})
+  assert.equal(f.calls.length,3)
+})
+
+test('catalog readers cancel independently and abandon a hung generation of the catalog', async () => {
+  const f = fixture(), gate = Promise.withResolvers(), started = Promise.withResolvers()
+  let calls = 0
+  f.llm.resolveModelInfo = async (provider,id,signal) => {
+    calls++
+    if (calls===1) { started.resolve(signal); await gate.promise }
+    return {provider,id,context:{contextWindow:872000},defaultMaxTokens:4096,systemPromptUpdate:'in-history',extra:'private'}
+  }
+  const a = new AbortController(), b = new AbortController()
+  const one = f.catalog(a.signal), two = f.catalog(b.signal)
+  const signal = await started.promise
+  a.abort(); await assert.rejects(one, {name:'AbortError'})
+  assert.equal(signal.aborted,false)
+  b.abort(); await assert.rejects(two, {name:'AbortError'})
+  assert.equal(signal.aborted,true)
+  const [next] = await f.catalog()
+  assert.equal(calls,2)
+  assert.deepEqual(next.models,[{id:'m',name:'Model',context:{contextWindow:872000},defaultMaxTokens:4096,systemPromptUpdate:'in-history'}])
+  gate.resolve()
+})
+
+test('failed or mismatched exact discovery cannot advertise stale capabilities',async()=>{
+  const f=fixture()
+  f.llm.listModels=async provider=>['good','failed','other'].map(id=>({provider,id,name:id}))
+  f.llm.resolveModelInfo=async (provider,id)=>{
+    if (id==='failed') throw Error('private')
+    return {provider,id:id==='other'?'unexpected':id,defaultMaxTokens:-1,maxTokens:128000,systemPromptUpdate:'unknown'}
+  }
+  assert.deepEqual((await f.catalog())[0].models,[{id:'good',name:'good'}])
 })

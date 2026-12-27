@@ -112,7 +112,12 @@ export function installSettings(ctx, config, start) {
         next = parseSettings(await request.json())
         if (next.searchEnabled) {
           const known=search.describe()
-          if (!known.supported || !next.searchSlots.length || next.searchSlots.some(k=>!known.slots.some(s=>s.binding===k && s.ready))) throw Error('invalid')
+          if (!known.supported || !next.searchSlots.length || next.searchSlots.some(k=>!known.slots.some(s=>s.binding===k && s.ready))) {
+            // Stale authorization must never prevent stopping a live gateway.
+            if (!settings.enabled || (next.enabled && (!settings.peer || next.peer))) throw Error('invalid')
+            delete next.searchEnabled
+            delete next.searchSlots
+          }
         }
       } catch (e) {
         return respond({ error: ['badPeer', 'badProviders'].includes(e.message) ? e.message : 'invalid' }, 400)

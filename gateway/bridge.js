@@ -12,6 +12,7 @@ const PART = 3 * 1024 * 1024, TOTAL = 160 * 1024 * 1024
 const LIMIT = 32, LEGACY = 8, QUEUE = 128
 const confirmationValid = value => ['begin','advance','cancel','consume'].includes(value?.action) && typeof value.token === 'string' && /^[a-f0-9]{64}$/.test(value.token)
 const OFFLINE = 'Нет связи с удалённым шлюзом. Запрос не повторён.'
+const UNCERTAIN = 'Запрос отправлен, но результат неизвестен. Автоматический повтор отключён.'
 const ERRORS = {
   busy: 'Шлюз занят. Повторите позже.',
   full: 'Очередь туннеля заполнена. Запрос не отправлен.',
@@ -23,9 +24,13 @@ const ERRORS = {
 }
 const fields = ['model','reasoningEffort','messages','system','tools','toolHistory','temperature','maxTokens','stop','purpose']
 const types = new Set(['block-start','text-delta','reasoning-delta','tool-call-delta','block-end','usage','finish'])
+const partialOutput=chunk=>chunk.type!=='usage' || Object.values(chunk.usage??{}).some(n=>typeof n==='number' && n>0)
 function request(options, resolve) {
   if (!options || typeof options.model !== 'string' || !options.model || !Array.isArray(options.messages)) throw Error('failed')
   const out = Object.fromEntries(fields.filter(k => Object.hasOwn(options,k)).map(k => [k,options[k]]))
+  // Only a hint for auxiliary binding policy, never a credential or a home ID.
+  if (!resolve) out.hasSession=typeof options.sessionId==='string' && !!options.sessionId.trim()
+  else if (typeof options.hasSession==='boolean') out.hasSession=options.hasSession // omitted by legacy peers
   out.messages = out.messages.map(m => {
     if (!Array.isArray(m.content)) throw Error('failed')
     if (!resolve || !m.source) return m
@@ -172,7 +177,9 @@ function finish(chunk, cache, account) {
     return {type:'finish',reason:{kind,failure:safeFailure(failure,kind)}}
   }
   if (!['stop','tool-calls','max-tokens'].includes(kind)) throw Error('failed')
-  return {type:'finish',reason:{kind},replayState:chunk.replayState && cache.put(chunk.replayState,account)}
+  const cap=chunk.reason.maxTokens
+  const reason=kind==='max-tokens' && Number.isSafeInteger(cap) && cap>0 ? {kind,maxTokens:cap} : {kind}
+  return {type:'finish',reason,replayState:chunk.replayState && cache.put(chunk.replayState,account)}
 }
 
 // Discovery failed before inference: DSH waits on the affected step only.
@@ -219,6 +226,9 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   }
   const pending = new Map(), active = new Map(), cache = replayCache()
   const searchSlots=new Set(),recentSearches=new Map()
+  // Keep the most recent non-idempotent RPC IDs across channel replacement,
+  // not payloads. A deliberate new DSH attempt always carries a fresh RPC ID.
+  const recentWrites=new Set()
   const cancellableStreams=new WeakSet()
   const waiting = [], running = new Set(), lanes=new Map()
   let heavyActive=0, policy=readPolicy(loadPolicy), policyEpoch=0, wakeTimer
@@ -527,6 +537,11 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       return
     }
     if (active.has(id) || !['catalog','stream','part','resets','reset'].includes(op)) return
+    if (op==='stream' || op==='reset') {
+      if (recentWrites.has(id)) return send({id,op:'error',code:'failed'})
+      recentWrites.add(id)
+      if (recentWrites.size>4096) recentWrites.delete(recentWrites.values().next().value)
+    }
     if (active.size >= LIMIT) return send({id,op:'error',code:'busy'})
     const ctrl = new AbortController()
     const {signal} = ctrl
@@ -567,9 +582,13 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       active.delete(id)
       void send(op==='stream' ? failureFrame(safeFailure({code:'GATEWAY_TIMEOUT'})) : {id,op:'error',code:'timeout'}).catch(()=>{})
     },op !== 'stream' ? 44000 : msg.persistent ? 86400000 : 1800000)
+    // Providers can be slow to unwind (or ignore abort). Do not let a 24 h
+    // persistent watchdog keep a closed plugin and its payload alive.
+    const stopTimer=()=>clearTimeout(timer)
+    signal.addEventListener('abort',stopTimer,{once:true})
     try {
       if (op === 'catalog') {
-        const result = await providers.catalog()
+        const result = await providers.catalog(signal)
         const features=['parts','reset','ping','steps']
         if (typeof providers.search==='function') features.push(feature)
         if (!signal.aborted) await send({id,op:'catalog',result,features,limit:LIMIT},signal)
@@ -611,7 +630,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
           if (!types.has(chunk.type)) throw Error('failed')
           if (chunk.type === 'finish') return finish(chunk,cache,account)
           await send({id,op:'chunk',chunk},signal)
-          if (chunk.type!=='usage') partial=true
+          if (partialOutput(chunk)) partial=true
         }
         throw Object.assign(Error('Missing finish'),{code:'STREAM_CLOSED'})
       }
@@ -643,6 +662,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       }
       if (!signal.aborted) await send({id,op:'error',code:e?.code==='REMOTE_ATTACHMENT'?'attachment':e?.message === ERRORS.size ? 'size':'failed'},signal).catch(()=>{})
     } finally {
+      signal.removeEventListener('abort',stopTimer)
       clearTimeout(timer)
       if (active.get(id)===ctrl) active.delete(id)
     }
@@ -691,7 +711,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     const id = randomUUID(), initial = channel, queue = []
     const timeout=op==='ping' ? 8000 : op !== 'stream' ? 45000 : payload.persistent ? 86400000 : 300000
     const transfer=payload.transfer
-    let failure, wake, timer, bytes=0, done=false
+    let failure, wake, timer, bytes=0, done=false, submitted=false, partial=false
     // A caller can pause at a yield indefinitely. Cancellation, disconnect and
     // timeout must not need a subsequent next() to release the server slot.
     function cleanup() {
@@ -701,7 +721,15 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       if (!done && op!=='ping' && initial === channel) void send({id,op:'cancel',transfer}).catch(()=>{})
       job?.release()
     }
-    function fail(e) { failure ??= e; cleanup(); wake?.() }
+    function fail(e) {
+      // Local preflight/queue failures are safe to retry. Once a stream frame
+      // may have reached the peer, a lost reply is not proof of failure.
+      if (submitted && (e?.message===OFFLINE || e?.message===ERRORS.timeout)) {
+        const code='REMOTE_UNCERTAIN'
+        e=Object.assign(Error(UNCERTAIN),{code,failure:{code,message:UNCERTAIN}})
+      }
+      failure ??= e; cleanup(); wake?.()
+    }
     function abort() { fail(signal.reason || Error('Отменено')) }
     function touch() {
       clearTimeout(timer)
@@ -724,14 +752,23 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       }
       const size = Buffer.byteLength(JSON.stringify(msg))
       if (bytes+size>MAX || buffered+size>TOTAL || queue.length>=8192) return fail(Error(ERRORS.size))
-      if (op==='stream' && msg.chunk.type==='finish') job.record(msg.chunk.reason)
+      if (op==='stream' && msg.chunk.type==='finish') {
+        const reason=msg.chunk.reason
+        job.record(reason)
+        // A provider can report a transient error after yielding billable
+        // content or a tool call. Keep admission backoff but never replay it.
+        const code=reason?.failure?.code
+        if (partial && reason?.kind==='error' && (transient.has(code) || ['EMPTY_RESPONSE','REMOTE_PROVIDER','CATALOG_NETWORK','CATALOG_TIMEOUT'].includes(code))) {
+          msg.chunk={type:'finish',reason:{kind:'error',failure:{code:'REMOTE_UNCERTAIN',message:UNCERTAIN}}}
+        }
+      } else if (op==='stream' && partialOutput(msg.chunk)) partial=true
       bytes+=size; buffered+=size
       queue.push({msg,size}); touch(); wake?.()
     }
     pending.set(id,{fail,push})
     signal?.addEventListener('abort',abort,{once:true})
     try {
-      await send({id,op,...payload},signal,verify)
+      await send({id,op,...payload},signal,op==='stream' ? ()=>{submitted=true} : verify)
       if (!failure) touch()
       payload=null
       while (!done) {

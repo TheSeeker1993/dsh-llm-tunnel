@@ -1,12 +1,13 @@
 {
   "name": "dsh-llm-remote",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "description": "Unified local and remote model picker for DSH with a private Tailscale gateway.",
-  "engines": { "dsh": ">=0.3.0-rc.4 <=0.3.5" },
+  "engines": { "dsh": ">=0.3.0-rc.4 <=0.3.5 || >=0.4.0-alpha.1 <=0.5.0" },
   "exports": {
     ".": "./index.js",
+    "./package.json": "./package.json",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"

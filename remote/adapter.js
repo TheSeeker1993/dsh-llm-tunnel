@@ -49,12 +49,18 @@ export function catalogFor(peer, accounts) {
         if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) throw new Error('Invalid gateway context window')
         info.context = { contextWindow }
       }
+      if (model.defaultMaxTokens !== undefined) {
+        if (!Number.isSafeInteger(model.defaultMaxTokens) || model.defaultMaxTokens <= 0) throw new Error('Invalid gateway output cap')
+        info.defaultMaxTokens = model.defaultMaxTokens
+      }
+      if (model.systemPromptUpdate === 'in-history') info.systemPromptUpdate = 'in-history'
       if (model.reasoning) {
         info.reasoning = { efforts: model.reasoning.efforts.map(e => ({ id: identity(e.id), name: identity(e.name) })) }
         if (model.reasoning.defaultEffort) info.reasoning.defaultEffort = identity(model.reasoning.defaultEffort)
       }
       routes.set(key, { info, upstream, original, accountId: id })
-      const modelRow={ id: key, originalId: original, name, reasoning: info.reasoning, context: info.context }
+      const {provider:_, ...metadata}=info
+      const modelRow={ ...metadata, originalId: original, name }
       if (confirmed!==undefined) {
         const records=Array.isArray(confirmed) ? confirmed.filter(m=>m?.id===original) : []
         const levels=records.length===1 ? records[0].efforts : undefined
@@ -82,14 +88,26 @@ function projectImages(messages) {
   })
 }
 
+// DSH normalizes a thrown ordinary Error to UNKNOWN. Preserve the explicit
+// non-retryable outcome even when the channel broke before the first chunk.
+async function* dispatch(bridge, account, options) {
+  try { yield* bridge.stream(account, options) }
+  catch (error) {
+    options.signal?.throwIfAborted()
+    if (error?.code!=='REMOTE_UNCERTAIN') throw error
+    yield {type:'finish',reason:{kind:'error',failure:{code:'REMOTE_UNCERTAIN',
+      message:'Запрос отправлен, но результат неизвестен. Автоматический повтор отключён.'}}}
+  }
+}
+
 export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=>undefined, isLead=()=>false, checks={}) {
   let cache, expires = 0, pending, disposed = false, epoch
   const scope=new AsyncLocalStorage()
   function aliases(catalog) {
     const policy=checks.allowed?.()
     if (!Array.isArray(policy)) return []
-    const key=scope.getStore()?.key
-    const rows=key===undefined ? catalog.rows : catalog.rows.filter(row=>row.id===catalog.routes.get(key)?.accountId)
+    const active=scope.getStore()
+    const rows=!active ? catalog.rows : catalog.rows.filter(row=>row.id===catalog.routes.get(active.key)?.accountId)
     return modelTypes(rows).filter(m=>policy.some(r=>r.provider===provider && r.model===m.id)).map(({id,contextWindow,efforts})=>{
       const info={provider,id,name:`${id} · ${contextWindow/1000}K`,context:{contextWindow},inputModalities:['text']}
       if (efforts.length) {
@@ -171,7 +189,8 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     const id=alias ? alias[1] : key
     const catalog=typeof id==='string' && /^remote-[a-f0-9]{64}$/.test(id) ? await preflight.check(id,signal,probe,false,requiredEffort??alias?.[2]) : await read(signal)
     const entry = catalog.routes.get(id)
-    if (!entry) throw new Error('Remote account or model unavailable. Select it again.')
+    const active=scope.getStore()
+    if (!entry || (active?.discovery && catalog.routes.get(active.key)?.accountId!==entry.accountId)) throw new Error('Remote account or model unavailable. Select it again.')
     if (alias) {
       const {reasoning}=entry.info
       if (!reasoning?.efforts.some(e=>e.id===alias[2])) throw new Error('Agent effort unavailable')
@@ -185,13 +204,15 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       try {
         const active=scope.getStore()
         const catalog=active?await agentRead(active.signal):await read()
-        const models=Array.from(catalog.routes.values(), entry => entry.info)
+        const account=active && catalog.routes.get(active.key)?.accountId
+        const visible=entry=>entry && (!active || entry.accountId===account)
+        const models=Array.from(catalog.routes.values()).filter(visible).map(entry => entry.info)
         try {
           const types=aliases(catalog)
           if (active?.discovery && types.length) return types
           models.push(...types)
           const child=childDefault()
-          if (child?.provider===provider && child.model.includes('--agent-effort-') && cache?.routes.has(child.model.split('--agent-effort-')[0])) models.push((await exact(provider,child.model)).info)
+          if (child?.provider===provider && child.model.includes('--agent-effort-') && visible(catalog.routes.get(child.model.split('--agent-effort-')[0]))) models.push((await exact(provider,child.model)).info)
         } catch { /* A missing child route must not hide other accounts. */ }
         return models
       }
@@ -207,7 +228,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
     }
     async prepareCall(route,key,signal) {
       signal?.throwIfAborted()
-      // DSH runs prepareCall outside its request-error recovery loop. On a
+      // DSH runs prepareCall outside its step recovery loop. On a
       // confirmed retry reuse only the exact step's metadata, never its grant.
       const model=checks.steps?.retryInfo(route,key,signal)??await this.resolveModel(route,key,signal)
       return {model,stream:options=>this.stream(options)}
@@ -217,11 +238,15 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
       if (isFamily(options.model)) throw Error('Model unavailable: для отправки нужен аккаунт родительского чата.')
       const step=checks.steps?.forRequest(options)
       const entry = await exact(options.provider, options.model, options.signal,true,options.reasoningEffort)
+      if (options.reasoningEffort !== undefined && !entry.info.reasoning?.efforts.some(e=>e.id===options.reasoningEffort)) {
+        yield {type:'finish',reason:{kind:'error',failure:{code:'REMOTE_ROUTE',message:'Выбранный уровень рассуждений недоступен. Запрос модели не отправлен.'}}}
+        return
+      }
       if (step) {
         const previous=step.info
         if (previous && (previous.context?.contextWindow!==entry.info.context?.contextWindow ||
-          previous.inputModalities.join(',')!==entry.info.inputModalities.join(',') ||
-          (options.reasoningEffort && !entry.info.reasoning?.efforts.some(e=>e.id===options.reasoningEffort)))) {
+          previous.defaultMaxTokens!==entry.info.defaultMaxTokens || previous.systemPromptUpdate!==entry.info.systemPromptUpdate ||
+          previous.inputModalities.join(',')!==entry.info.inputModalities.join(','))) {
           yield {type:'finish',reason:{kind:'error',failure:{code:'REMOTE_ROUTE',message:'Возможности модели изменились. Проверьте окно и уровень рассуждений.'}}}
           return
         }
@@ -251,7 +276,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
         return { ...message, source }
       })
       const reasoningEffort=options.reasoningEffort ?? entry.childEffort
-      const stream=bridge.stream(entry.accountId, { ...options,stepToken:step?.token,chatPriority:isLead(options)?'lead':'background',
+      const stream=dispatch(bridge,entry.accountId, { ...options,stepToken:step?.token,chatPriority:isLead(options)?'lead':'background',
         ...(reasoningEffort && {reasoningEffort}), messages, provider: entry.upstream, model: entry.original })
       for await (const chunk of stream) {
         if (chunk.type==='finish' && chunk.reason?.failure?.code==='IMAGE_OFFLOAD_REQUIRED') {
@@ -263,6 +288,7 @@ export function createRemote(LlmAdapter, bridge, peer, changed, childDefault=()=
           }
         }
         yield chunk
+        if (chunk.type==='finish') return
       }
     }
   }()

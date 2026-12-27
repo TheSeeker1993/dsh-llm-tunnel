@@ -28,7 +28,7 @@ for (const role of roles) {
     if(!/^[a-zA-Z0-9_./-]+$/.test(path)||path.includes('..')||path.startsWith('/')) throw Error('Invalid path')
     const src=`${role}/${path}`,dest=`dist/${name}/${path}`
     if(!statSync(src).size) throw Error(`Empty: ${path}`)
-    if(path.endsWith('.js')) run(process.execPath,['--check',src])
+    if(/\.m?js$/.test(path)) run(process.execPath,['--check',src])
     if(path.endsWith('.json')) JSON.parse(readFileSync(src,'utf8'))
     mkdirSync(dest.slice(0,dest.lastIndexOf('/')),{recursive:true})
     copyFileSync(src,dest)

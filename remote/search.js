@@ -7,7 +7,13 @@ const key='gpt-search-v1'
 const serviceIds=new Set([searchId,'deepseek-official','deepseek-search-api','model-aware-search','chatgpt-session-search','http','deepseek-fetch-api'])
 const label=id=>serviceIds.has(id)?id:id?'other':'unknown'
 export function installSearch(ctx,remote,bridge,table) {
-  const calls=new AsyncLocalStorage(),stop=new AbortController(),pins=new WeakMap()
+  const calls=new AsyncLocalStorage(),stop=new AbortController(),pins=new WeakMap(),active=new WeakMap()
+  let policyLifetime=new AbortController()
+  function invalidate() {
+    const old=policyLifetime
+    policyLifetime=new AbortController()
+    old.abort()
+  }
   let live=false,busy=false,last,WebError,epoch,capability
   function settings() {
     try {return ctx.get('settings')?.describe({redactSecrets:true}).find(row=>row.ns==='web')?.value}
@@ -48,9 +54,17 @@ export function installSearch(ctx,remote,bridge,table) {
       signal?.throwIfAborted()
       if (stop.signal.aborted || value.revision!==get().revision) throw issue('REVOKED')
       await table.put(key,JSON.stringify({enabled:value.enabled,revision:randomUUID()}))
+      invalidate()
       return snapshot()
     } finally {busy=false}
   }
+  // Synchronous session notices invalidate even an A → B → A switch. Do not
+  // read the full session log, or let a sibling's selection cancel this call.
+  function cancel(session) {
+    for (const controller of active.get(session)??[]) controller.abort()
+  }
+  ctx.on('session/event',(session,event)=>{if (event.type==='model/selection') cancel(session)})
+  ctx.on('session/disposed',cancel)
   ctx.on('tools/execute',async (exec,next)=>{
     if (exec.name!=='web_search' || !exec.agent) return calls.run(null,next)
     const agent=exec.agent, route=agent.model.current()
@@ -62,9 +76,14 @@ export function installSearch(ctx,remote,bridge,table) {
       last={stage:'policy',code,count:0,ms:0}
       throw issue(code)
     }
-    const end=new AbortController()
-    const scope={agent,route:{...route},seq:agent.session.seq,epoch:remote.epoch(),revision:get().revision,end,signal:exec.signal}
-    try {return await calls.run(scope,next)} finally {end.abort();scope.agent=null}
+    if (route?.provider!=='llm-remote') return calls.run(null,next)
+    const end=new AbortController(),session=agent.session
+    const model=/^(remote-[a-f0-9]{64})(?:--agent-effort-[a-zA-Z0-9_-]{1,64})?$/.exec(route.model)?.[1]
+    const first=model && remote.cachedAccount(model)?.search?.binding
+    const scope={agent,model,first,route:{...route},seq:session.seq,epoch:remote.epoch(),revision:get().revision,end,signal:exec.signal}
+    if (!active.has(session)) active.set(session,new Set())
+    active.get(session).add(end)
+    try {return await calls.run(scope,next)} finally {active.get(session).delete(end);end.abort();scope.agent=null}
   })
   const provider={id:searchId,title:'ChatGPT · LLM Tunnel',description:{
     ru:'Только через разрешённый аккаунт удалённого чата. Возможен расход квоты ChatGPT. Нужен адаптер поиска по слоту.',
@@ -75,7 +94,7 @@ export function installSearch(ctx,remote,bridge,table) {
     ready:async()=>live && settings()?.searchProvider===searchId,
     async search(request,signal) {
       const scope=calls.getStore(),start=Date.now(),timeout=AbortSignal.timeout(28000)
-      const combined=AbortSignal.any([stop.signal,timeout,scope?.end.signal,scope?.signal,signal].filter(Boolean))
+      const combined=AbortSignal.any([stop.signal,policyLifetime.signal,timeout,scope?.end.signal,scope?.signal,signal].filter(Boolean))
       let stage='policy',count=0,code='FAILED',slot
       try {
         const check=()=>{
@@ -84,15 +103,14 @@ export function installSearch(ctx,remote,bridge,table) {
           if (!get().enabled) throw issue('OFF')
           if (settings()?.searchProvider!==searchId) throw issue('NOT_PINNED')
           const agent=scope?.agent,route=agent?.model.current(),requestRoute=agent?.session.requestContext?.()
-          if (!agent || ctx.get('agents')?.get(agent.id)!==agent || scope.route.provider!=='llm-remote' ||
+          if (!agent || !scope.model || ctx.get('agents')?.get(agent.id)!==agent || scope.route.provider!=='llm-remote' ||
               requestRoute?.provider!==scope.route.provider || requestRoute.model!==scope.route.model ||
               request?.llmProvider!=='llm-remote' || route?.provider!==scope.route.provider || route.model!==scope.route.model ||
-              scope.revision!==get().revision || agent.session.snapshotEvents(scope.seq).some(e=>e.type==='model/selection')) throw issue('NO_SLOT')
+              scope.revision!==get().revision || (!agent.session.readEvents && agent.session.snapshotEvents(scope.seq).some(e=>e.type==='model/selection'))) throw issue('NO_SLOT')
           if (!remote.available() || remote.epoch()!==scope.epoch) throw issue('OFFLINE')
         }
         check();stage='catalog'
-        const model=scope.route.model.split('--agent-effort-')[0]
-        const first=remote.cachedAccount(model)?.search?.binding
+        const {model,first}=scope
         const rows=await probe(combined)
         check()
         if (capability==='OLD_GATEWAY') throw issue(capability)
@@ -100,18 +118,22 @@ export function installSearch(ctx,remote,bridge,table) {
         if (!row) throw issue('NO_SLOT')
         if (!bindingId(row.search?.binding)) throw issue(row.search?.error??'NO_SLOT')
         const binding=row.search.binding
-        const prior=pins.get(scope.agent)
-        if (prior?.model===model && prior.binding!==binding) throw issue('REVOKED')
+        // A model switch or a reconnect must not erase a slot's generation.
+        // Keep only opaque per-slot pins, released with the live agent.
+        const pinned=pins.get(scope.agent)??new Map()
+        if (pinned.has(row.id) ? pinned.get(row.id)!==binding : pinned.size>=128) throw issue('REVOKED')
         slot=binding.slice(0,8)
         const verify=()=>{
           check()
           const current=remote.cachedAccount(model)
           if (current?.id!==row.id || current.search?.binding!==binding || first && first!==binding) throw issue('REVOKED')
         }
-        verify();pins.set(scope.agent,{model,binding});stage='search'
+        verify();pinned.set(row.id,binding);pins.set(scope.agent,pinned);stage='search'
         const budgetMs=28000-Math.max(0,Date.now()-start)
         if (budgetMs<1) throw issue('TIMEOUT')
-        const payload=searchInput({account:row.id,binding,query:request.query,maxResults:request.maxResults??10,budgetMs})
+        const limit=request.maxResults??10
+        if (!Number.isInteger(limit)) throw issue('INVALID')
+        const payload=searchInput({account:row.id,binding,query:request.query,maxResults:Math.min(limit,10),budgetMs})
         const response=await bridge.search(payload,combined,verify)
         verify();stage='proof'
         const {sources,truncated}=searchOutput(response,payload.maxResults)
@@ -127,7 +149,7 @@ export function installSearch(ctx,remote,bridge,table) {
   ctx.inject?.(['web'],async child=>{
     try {
       WebError=(await child.loader.import('@deepseek-ai/dsh-web')).WebError
-      child.effect(()=>{live=true;return ()=>{live=false}},'LLM remote: search provider')
+      child.effect(()=>{live=true;return ()=>{live=false;invalidate()}},'LLM remote: search provider')
       child.web.registerSearchProvider(provider)
     } catch {live=false}
   })

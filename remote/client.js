@@ -55,6 +55,10 @@ window.__ModuleLoader__.load({
     const ns = 'dsh-llm-remote'
     const copy = {
       ru: {
+        teamHere:'Agent Team · этот чат', teamDefault:'Agent Team · новые чаты', teamActive:'Команда включена',
+        teamConfirm:'Отключить Agent Team в этом чате? Координация и командные инструменты станут недоступны. Задачи сохранятся, кеш модели может обновиться.',
+        teamFailed:'Изменение не подтверждено. Проверьте состояние Agent Team.',
+        auxiliary:'В DSH 0.4 проверьте настройки вспомогательных моделей: заголовки, Timeline и перевод могут расходовать отдельную квоту, в том числе DeepSeek Flash при автовыборе. Туннель не меняет эти настройки.',
         enabledSearch:'Разрешено',
         stagepolicy:'Права',stagecatalog:'Каталог',stagesearch:'Поиск',stageproof:'Проверка результата',
         mixTitle:'Субагенты · Разрешить другие провайдеры', mixHint:'Для всех удалённых GPT-чатов профиля. Запуск через домашний DSH, возможен расход по тарифу модели. Только новые независимые агенты. Разрешение не включает поиск и загрузку страниц.',
@@ -65,7 +69,7 @@ window.__ModuleLoader__.load({
         searchTitle:'ChatGPT через LLM Tunnel',searchCheck:'Проверить поддержку без поиска',searchEnable:'Разрешить поиск',searchStop:'Запретить поиск',searchSelection:'Поиск / загрузка страниц',
         searchGuide:'Для всего профиля: Плагины → Веб-поиск и загрузка страниц → ChatGPT · LLM Tunnel → Сохранить. Для загрузки выберите прямой HTTP. Автовыбор может расходовать DeepSeek. После проверки разрешите поиск здесь. Только аккаунт удалённого GPT-чата; запрос уходит на работу и расходует квоту GPT.',
         searchUnknown:'Выбор не подтверждён',searchRegistered:'Провайдер зарегистрирован',searchCount:'Источников',searchFail:'Настройка не сохранена. Проверьте выбор и поддержку.',
-        srUNKNOWN:'Поддержка не проверена',srOK:'Поддержка подтверждена каталогом',srOFF:'Поиск выключен',srNO_SLOT:'Нет привязки GPT',srOLD_GATEWAY:'Обновите рабочий шлюз',srNO_ADAPTER:'Нужно расширение Multi-Account для поиска по слоту. В 0.5.18 его нет.',srREVOKED:'Доступ отозван или привязка изменена',srLIMIT:'Лимит поиска',srTIMEOUT:'Время истекло',srABORTED:'Отменено',srUNCONFIRMED:'Нет подтверждения поиска',srINVALID:'Недопустимый запрос',srSIZE:'Ответ слишком большой',srOFFLINE:'Нет связи со шлюзом',srFAILED:'Ошибка поиска',srNOT_PINNED:'Поиск не закреплён',srNO_WEB:'Сервис поиска не подключён',
+        srUNKNOWN:'Поддержка не проверена',srOK:'Поддержка подтверждена каталогом',srOFF:'Поиск выключен',srNO_SLOT:'Нет привязки GPT',srOLD_GATEWAY:'Обновите рабочий шлюз',srNO_ADAPTER:'На шлюзе нужен Multi-Account 0.5.20 или новее с chatgptSlotSearch v1.',srREVOKED:'Доступ отозван или привязка изменена',srLIMIT:'Лимит поиска',srTIMEOUT:'Время истекло',srABORTED:'Отменено',srUNCONFIRMED:'Нет подтверждения поиска',srINVALID:'Недопустимый запрос',srSIZE:'Ответ слишком большой',srOFFLINE:'Нет связи со шлюзом',srFAILED:'Ошибка поиска',srNOT_PINNED:'Поиск не закреплён',srNO_WEB:'Сервис поиска не подключён',
         title: 'LLM · Клиент', enabled: 'Включить туннель Tailscale', peer: 'Tailscale IPv4 рабочего шлюза',
         help: 'Для первого входа включите туннель, оставьте поле пустым и нажмите «Сохранить». Войдите в Tailscale, передайте свой IP администратору шлюза, укажите здесь IP шлюза и сохраните ещё раз.',
         where: 'В чате нажмите на модель под полем сообщения → «Удалённые модели».', unavailable: 'Недоступно',
@@ -92,7 +96,7 @@ window.__ModuleLoader__.load({
         agentsConflict: 'Глобальные правила DSH изменились. Изменить список нельзя — доступен только сброс правил туннеля.',
         agentsDraftConflict: 'Сохранённые правила изменились, пока вы выбирали модели. Ваш выбор сохранён как черновик, но применить его нельзя.', agentsDiscard: 'Отменить правки',
         agentsFailed: 'Изменение не подтверждено. Проверьте актуальные настройки DSH.', agentsCleared: 'Правила субагентов, сохранённые туннелем, удалены.',
-        newChats: 'По умолчанию для новых чатов', defaultFailed: 'Не удалось сохранить модель для новых чатов.',
+        newChats: 'Модель по умолчанию для новых чатов', defaultFailed: 'Не удалось сохранить модель для новых чатов.',
         model: 'Выбрать модель', local: 'Локально', other: 'Другие', remote: 'Удалённые модели', search: 'Поиск модели', close: 'Закрыть',
         context: 'Окно контекста', standard: 'База', effort: 'Рассуждения', busy: 'Модель можно сменить после завершения работы.',
         persistent: 'Глубокий анализ (Persistent)', more: 'Больше токенов', bigger: 'Большой контекст может быстрее расходовать лимит.',
@@ -124,7 +128,7 @@ window.__ModuleLoader__.load({
         mixTitle:'Subagents · Allow other providers',mixHint:'All remote GPT chats in this profile. Runs via home DSH; model charges may apply. New independent workers only. Does not authorize search or fetch.',
         mixFind:'Check DSH models',mixEmpty:'No available routes. Allow the exact pair in DSH subagent settings first.',mixNo:'Denied',mixYes:'Explicit choice',mixOnce:'Owner approval per task',mixReset:'Clear list',mixApproval:'DeepSeek requires one-time approval. If DSH cannot ask the owner, launch is denied. Start new workers after policy changes.',mixFail:'Check failed. Refresh the list and verify access.',mixSave:'Save worker rules',
         searchTitle:'ChatGPT via LLM Tunnel',searchCheck:'Check support without searching',searchEnable:'Allow search',searchStop:'Disable search',searchSelection:'Search / fetch',searchGuide:'Profile-wide: Plugins → Web search and fetch → ChatGPT · LLM Tunnel → Save. Choose direct HTTP fetch. Automatic selection may charge DeepSeek. Check support, then allow search here. Remote GPT chat account only; the query goes to the gateway and consumes GPT quota.',searchUnknown:'Selection unverified',searchRegistered:'Provider registered',searchCount:'Sources',searchFail:'Not saved. Check selection and support.',
-        srUNKNOWN:'Support not checked',srOK:'Supported by catalog',srOFF:'Search disabled',srNO_SLOT:'No GPT binding',srOLD_GATEWAY:'Update the gateway',srNO_ADAPTER:'Multi-Account needs a slot search extension. Not present in 0.5.18.',srREVOKED:'Access revoked or binding changed',srLIMIT:'Search limit',srTIMEOUT:'Timed out',srABORTED:'Cancelled',srUNCONFIRMED:'No proof of search',srINVALID:'Invalid query',srSIZE:'Response too large',srOFFLINE:'Gateway offline',srFAILED:'Search failed',srNOT_PINNED:'Search not pinned',srNO_WEB:'Search service not connected',
+        srUNKNOWN:'Support not checked',srOK:'Supported by catalog',srOFF:'Search disabled',srNO_SLOT:'No GPT binding',srOLD_GATEWAY:'Update the gateway',srNO_ADAPTER:'Gateway needs Multi-Account 0.5.20 or newer with chatgptSlotSearch v1.',srREVOKED:'Access revoked or binding changed',srLIMIT:'Search limit',srTIMEOUT:'Timed out',srABORTED:'Cancelled',srUNCONFIRMED:'No proof of search',srINVALID:'Invalid query',srSIZE:'Response too large',srOFFLINE:'Gateway offline',srFAILED:'Search failed',srNOT_PINNED:'Search not pinned',srNO_WEB:'Search service not connected',
         title: 'LLM · Client', enabled: 'Enable Tailscale tunnel', peer: 'Gateway Tailscale IPv4',
         help: 'For first sign-in enable the tunnel, leave the address blank and click Save. Sign in to Tailscale, give your IP to the gateway administrator, then enter the gateway IP here and save again.',
         where: 'Open the model selector below the composer → Remote models.', unavailable: 'Unavailable',
@@ -151,7 +155,11 @@ window.__ModuleLoader__.load({
         agentsConflict: 'Global DSH rules have changed. You can only reset tunnel rules, not edit the list.',
         agentsDraftConflict: 'Saved rules changed while you were selecting models. Your draft is still here, but it cannot be applied.', agentsDiscard: 'Discard edits',
         agentsFailed: 'Change not confirmed. Check the current DSH settings.', agentsCleared: 'Subagent rules saved by the tunnel were removed.',
-        newChats: 'Default for new chats', defaultFailed: 'Could not save the default for new chats.',
+        teamHere:'Agent Team · this chat', teamDefault:'Agent Team · new chats', teamActive:'Team enabled',
+        teamConfirm:'Disable Agent Team in this chat? Coordination and team tools will be unavailable. Tasks are retained, but the model cache may change.',
+        teamFailed:'Change not confirmed. Check Agent Team status.',
+        auxiliary:'Check auxiliary model settings in DSH 0.4: titles, Timeline and translation may use separate quotas, including DeepSeek Flash in automatic mode. Tunnel does not change these settings.',
+        newChats: 'Default model for new chats', defaultFailed: 'Could not save the default for new chats.',
         model: 'Select model', local: 'Local', other: 'Other', remote: 'Remote models', search: 'Find a model', close: 'Close',
         context: 'Context', standard: 'default', effort: 'Reasoning', busy: 'Wait until generation stops to switch models.',
         persistent: 'Deep analysis (Persistent)', more: 'More tokens', bigger: 'Larger contexts can use quota faster.',
@@ -182,7 +190,7 @@ window.__ModuleLoader__.load({
         stagepolicy:'权限',stagecatalog:'目录',stagesearch:'搜索',stageproof:'验证结果',
         mixTitle:'子智能体 · 允许其他提供商',mixHint:'适用于此配置的所有远程 GPT 对话。通过家庭 DSH 运行，可能产生费用。仅限新建独立智能体，不授权搜索或网页抓取。',mixFind:'检查 DSH 模型',mixEmpty:'没有可用模型。请先在 DSH 子智能体设置中允许具体的提供商与模型。',mixNo:'禁止',mixYes:'仅明确指定',mixOnce:'每项任务由所有者确认',mixReset:'清空列表',mixApproval:'DeepSeek 仅可单次确认；无法确认时禁止启动。更改策略后请创建新的子智能体。',mixFail:'检查失败，请刷新并检查权限。',mixSave:'保存子智能体规则',
         searchTitle:'通过 LLM Tunnel 使用 ChatGPT',searchCheck:'仅检查支持，不搜索',searchEnable:'允许搜索',searchStop:'禁用搜索',searchSelection:'搜索 / 网页抓取',searchGuide:'适用于整个配置：插件 → 网络搜索与抓取 → ChatGPT · LLM Tunnel → 保存。建议直接 HTTP 抓取。自动模式可能产生 DeepSeek 费用。检查后在此允许搜索。仅限当前远程 GPT 账号，查询将发送到网关并消耗 GPT 配额。',searchUnknown:'未确认选择',searchRegistered:'提供商已注册',searchCount:'来源',searchFail:'未保存。请检查选择与支持。',
-        srUNKNOWN:'尚未检查支持',srOK:'目录确认支持',srOFF:'搜索已关闭',srNO_SLOT:'未绑定 GPT 账号',srOLD_GATEWAY:'请更新网关',srNO_ADAPTER:'需要 Multi-Account 按账号搜索扩展。0.5.18 暂不支持。',srREVOKED:'权限已撤销或绑定已更改',srLIMIT:'搜索限额',srTIMEOUT:'超时',srABORTED:'已取消',srUNCONFIRMED:'搜索未经确认',srINVALID:'无效查询',srSIZE:'响应过大',srOFFLINE:'网关离线',srFAILED:'搜索失败',srNOT_PINNED:'未固定搜索提供商',srNO_WEB:'搜索服务未连接',
+        srUNKNOWN:'尚未检查支持',srOK:'目录确认支持',srOFF:'搜索已关闭',srNO_SLOT:'未绑定 GPT 账号',srOLD_GATEWAY:'请更新网关',srNO_ADAPTER:'网关需要支持 chatgptSlotSearch v1 的 Multi-Account 0.5.20 或更高版本。',srREVOKED:'权限已撤销或绑定已更改',srLIMIT:'搜索限额',srTIMEOUT:'超时',srABORTED:'已取消',srUNCONFIRMED:'搜索未经确认',srINVALID:'无效查询',srSIZE:'响应过大',srOFFLINE:'网关离线',srFAILED:'搜索失败',srNOT_PINNED:'未固定搜索提供商',srNO_WEB:'搜索服务未连接',
         title: 'LLM · 客户端', enabled: '启用 Tailscale 隧道', peer: '网关 Tailscale IPv4',
         help: '首次登录请启用隧道，地址留空并保存。登录 Tailscale，将本机 IP 告知网关管理员，再输入网关 IP 并保存。',
         where: '在输入框下方点击模型 → 远程模型。', unavailable: '不可用',
@@ -209,6 +217,10 @@ window.__ModuleLoader__.load({
         agentsConflict: 'DSH 全局规则已更改。只能重置隧道规则，不能修改列表。',
         agentsDraftConflict: '选择模型期间，已保存的规则发生变化。草稿仍保留，但无法应用。', agentsDiscard: '放弃修改',
         agentsFailed: '未确认更改结果，请检查当前 DSH 设置。', agentsCleared: '已移除隧道保存的子智能体规则。',
+        teamHere:'智能体团队 · 当前会话', teamDefault:'智能体团队 · 新会话', teamActive:'团队已启用',
+        teamConfirm:'要在当前会话中关闭智能体团队吗？协作和团队工具将不可用。任务会保留，但模型缓存可能发生变化。',
+        teamFailed:'更改未确认。请检查智能体团队状态。',
+        auxiliary:'请检查 DSH 0.4 的辅助模型设置：标题、Timeline 和翻译可能会消耗其他配额，自动选择时也可能使用 DeepSeek Flash。隧道不会更改这些设置。',
         newChats: '新会话默认模型', defaultFailed: '无法保存新会话默认模型。',
         model: '选择模型', local: '本地', other: '其他', remote: '远程模型', search: '搜索模型', close: '关闭',
         context: '上下文', standard: '默认', effort: '推理强度', busy: '生成期间无法切换模型。',
@@ -261,6 +273,7 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null), [revision, refresh] = React.useReducer(n => n + 1, 0)
       const [loading, setLoading] = useState(true)
       const catalogSeen = useRef(null)
+      const forceRefresh = useRef(false)
       useEffect(() => {
         const controller = new AbortController()
         let timer, nextCatalog=0, catalogJob, recovering=false
@@ -304,7 +317,13 @@ window.__ModuleLoader__.load({
             setData(old=>!settings && connected && old?.nonce===result.nonce
               ? {...result,accounts:old.accounts,catalogError:old.catalogError,updatedAt:old.updatedAt} : {...result,updatedAt:null})
             if (!settings && watch && connected && !catalogJob && Date.now()>=nextCatalog &&
-                (open || catalogSeen.current!==result.nonce)) void fetchCatalog(result.nonce,open && first)
+                (open || catalogSeen.current!==result.nonce)) {
+              // Opening a menu or changing models can reuse the host's short
+              // cache. Only explicit refresh and reset completion bypass it.
+              const force = open && forceRefresh.current
+              forceRefresh.current = false
+              void fetchCatalog(result.nonce, force)
+            }
           } catch {
             if (!controller.signal.aborted) { invalidateCatalog(); setData(null) }
           } finally {
@@ -321,7 +340,7 @@ window.__ModuleLoader__.load({
         setData(old => old && old.nonce === data?.nonce ? {...old,...patch} : old)
         refresh()
       }
-      return { data, loading, refresh, savedPatch, savedDefault:defaultModel=>savedPatch({defaultModel}) }
+      return { data, loading, refresh, refreshCatalog:()=>{forceRefresh.current=open;refresh()}, savedPatch, savedDefault:defaultModel=>savedPatch({defaultModel}) }
     }
 
     function Recovery({data,t}) {
@@ -610,6 +629,7 @@ window.__ModuleLoader__.load({
           data.url && h('a', { href: data.url, target: '_blank', rel: 'noopener noreferrer', style: { color: accent } }, t('loginLink'))),
         current && h('div', { style: stack },
           h('strong', { style: { borderLeft: '3px solid var(--dsw-alias-state-warn-primary)', paddingLeft: 10 } }, t('warning')),
+          h('div', { style: muted }, t('auxiliary')),
           h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving, checked: current.enabled, onChange: e => change({ enabled: e.target.checked }) }), t('enabled')),
           data?.defaultModel && h('label', { style: row }, h('input', { type: 'checkbox', disabled: saving || agentBusy, checked:true, onChange:clearDefault }), t('newChats')),
           h('label', { style: stack }, t('peer'), h('input', { style: field, autoComplete: 'off', disabled: saving, value: current.peer, placeholder: '100.64.0.1', onChange: e => change({ peer: e.target.value }) })),
@@ -769,7 +789,14 @@ window.__ModuleLoader__.load({
     const display = m => m.name || nativeId(m)
     const highCost = id => ['ultra', 'persistent', 'max'].includes(id)
     const findModel = (row, id) => row?.models.find(m => m.id === id)
-    const primary = row => row?.limits?.find(w => w.label === '7d') ?? row?.limits?.[0]
+    const primary = row => row?.limits?.find(w => w.label === '7d') ?? row?.limits?.find(w => !w.label?.includes(':')) ?? row?.limits?.[0]
+    function localLimits(card) {
+      if (card?.status !== 'logged-in' || card.freshness === 'stale' || !Array.isArray(card.windows)) return []
+      return card.windows.filter(w => typeof w?.id === 'string' && Number.isFinite(w.usedPercent)).map(w => ({
+        label: w.id.includes(':') ? w.id : w.windowDurationMins === 10080 ? '7d' : w.windowDurationMins === 300 ? '5h' : w.id,
+        remaining: Math.min(100, Math.max(0, 100 - w.usedPercent)), resetAt: w.resetsAt,
+      }))
+    }
     const compact = label => label?.split('@')[0] || label
     function countdown(timestamp, now, t) {
       if (!Number.isFinite(timestamp)) return '—'
@@ -788,7 +815,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'lrt-account-mini-grid', role: 'group', 'aria-label': t('account') }, rows.map((account, i) => {
         const limits = account.limits ?? []
         const limit = primary(account)
-        const title = [account.label, account.provider, account.plan, ...limits.map(l => `${Math.round(l.remaining)}% · ${t('reset')} ${l.resetAt ? new Date(l.resetAt).toLocaleString() : '—'}`)].filter(Boolean).join('\n')
+        const title = [account.label, account.provider, account.plan, ...limits.map(l => `${l.label}: ${Math.round(l.remaining)}% · ${t('reset')} ${l.resetAt ? new Date(l.resetAt).toLocaleString() : '—'}`)].filter(Boolean).join('\n')
         return h('button', { type: 'button', key: account.id, className: 'lrt-account-mini-card', disabled: saving,
           style: { '--lrt-account-quota-fill': `${primary(account)?.remaining ?? 0}%` },
           'aria-pressed': account.id === preview, 'data-preview': account.id === preview && account.id !== selected, 'data-current': account.id === selected,
@@ -810,7 +837,7 @@ window.__ModuleLoader__.load({
       if (!response.ok) throw new Error('Local account unavailable')
       return response.json()
     }
-    function useLocalAccounts(sessionId, installed, show, revision) {
+    function useLocalAccounts(sessionId, installed, show, revision, rootChat) {
       const [local, setLocal] = useState(null)
       useEffect(() => {
         if (!installed) { setLocal(null); return }
@@ -819,16 +846,13 @@ window.__ModuleLoader__.load({
         async function read() {
           try {
             const data = await localApi('accounts?sessionId=' + encodeURIComponent(sessionId), signal)
-            const accounts = data.accounts.filter(a => a.configured)
+            const accounts = data.accounts.filter(a => a.configured && (rootChat || a.id === data.sessionAccountId))
             if (!signal.aborted) setLocal(old => ({ ...old, ...data, accounts }))
             if (!show) return
             const quotas = await Promise.all(accounts.map(async a => {
               try {
                 const card = await localApi('quota?accountId=' + encodeURIComponent(a.id), signal)
-                const limits = card.freshness === 'stale' ? [] : (card.windows ?? []).filter(w => Number.isFinite(w.usedPercent)).map(w => ({
-                  label: w.windowDurationMins === 10080 ? '7d' : w.windowDurationMins === 300 ? '5h' : w.id,
-                  remaining: Math.min(100, Math.max(0, 100 - w.usedPercent)), resetAt: w.resetsAt,
-                }))
+                const limits = localLimits(card)
                 return [a.id, { limits, plan: card.planType }]
               } catch { return [a.id, {}] }
             }))
@@ -838,7 +862,7 @@ window.__ModuleLoader__.load({
         }
         void read()
         return () => { c.abort(); clearTimeout(timer) }
-      }, [sessionId, installed, show, revision])
+      }, [sessionId, installed, show, revision, rootChat])
       return local
     }
 
@@ -980,14 +1004,104 @@ window.__ModuleLoader__.load({
       }, [open])
     }
     function option(label, checked, onChange, disabled, hint) {
-      return h('label', {className:'lrt-option'}, h('input',{type:'checkbox',role:'switch',checked,disabled,onChange}),
+      return h('label', {className:'lrt-option'}, h('input',{type:'checkbox',role:'switch','aria-checked':checked,checked,disabled,onChange}),
         h('span',null,label),hint && h('small',null,hint))
     }
+    // The single model slot replaces the stock menu (and Multi-Account's menu).
+    // Their child slots are not ours to declare. Both services here belong to
+    // the local DSH; no Team state or settings travel to the Gateway.
+    function teamServices(ctx) {
+      const listeners = new Set(), services = new Map()
+      let snapshot = null, form
+      function publish() {
+        const modern = services.get('remote:agentTeams')
+        const service = modern ?? services.get('remote.agentTeams')
+        const settings = modern ? form : undefined // 0.3 has a static default
+        if (snapshot?.service === service && snapshot?.form === settings) return
+        snapshot = service ? { service, form: settings } : null
+        for (const fn of listeners) fn()
+      }
+      for (const key of ['remote:agentTeams', 'remote.agentTeams']) {
+        ctx.inject([key], scope => {
+          // Cordis 4.3 can satisfy both names with the same provider.
+          if (key === 'remote.agentTeams' && scope.get('remote:agentTeams')) return
+          scope.effect(() => {
+            const service = scope.get(key)
+            if (typeof service?.setEnabled !== 'function') return
+            services.set(key, service); publish()
+            return () => { if (services.get(key) === service) { services.delete(key); publish() } }
+          }, 'LLM remote: local team service')
+        })
+      }
+      ctx.inject(['remote:agentTeams', 'configForms'], scope => {
+        scope.effect(() => {
+          const current = scope.configForms.get('agent-team')
+          if (!current?.subscribe || !current.getSnapshot || !current.mutate) return
+          form = current; publish()
+          return () => { if (form === current) { form = undefined; publish() } }
+        }, 'LLM remote: team preference')
+      })
+      return { read: () => snapshot, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) } }
+    }
+    function TeamDefault({ form, t, disabled, save }) {
+      const subscribe = React.useCallback(fn => form.subscribe(fn), [form])
+      const state = useSyncExternalStore(subscribe, () => form.getSnapshot())
+      if (state.status !== 'ready' || typeof state.value?.defaultEnabled !== 'boolean') return null
+      const editable = state.writable === true && Number.isSafeInteger(state.revision)
+      return option(t('teamDefault'), state.value.defaultEnabled, e => {
+        if (editable && !disabled) saveDefaultTeam(form, state, e.target.checked, save)
+      }, disabled || !editable)
+    }
+    function saveDefaultTeam(form, state, value, save) {
+      if (form.getSnapshot() !== state || value === state.value.defaultEnabled) return
+      return save(() => form.mutate([{ op:'set', path:['defaultEnabled'], value }], state.revision))
+    }
+    function useTeamActions({ teams, team, sessionId, useSession, useSessions, useAccess, useProjection, t, blocked, inFlight, setSaving, setError }) {
+      const root = useSession(s => s.subagent === null && !s.removed && s.openState === 'open')
+      const child = useSessions(s => s.byId[sessionId]?.origin === 'subagent')
+      const access = useAccess('agentTeams/setEnabled')
+      const enabled = useProjection('agentTeam', v => v?.enabled)
+      const used = useProjection('modelSelection', v => v && v.lastUsed !== null)
+      if (!sessionId || !root || child || access !== true || typeof enabled !== 'boolean') return null
+      const disabled = blocked || typeof used !== 'boolean'
+      async function save(write) {
+        if (disabled || inFlight.current || teams.read() !== team) return
+        inFlight.current = true; setSaving(true); setError('')
+        try { if (await write() !== true) setError('teamFailed') }
+        catch { setError('teamFailed') }
+        finally { inFlight.current = false; setSaving(false) }
+      }
+      function toggle(value) {
+        if (disabled || inFlight.current || value === enabled) return
+        if (!value && used && !window.confirm(t('teamConfirm'))) return
+        return save(async () => (await team.service.setEnabled(sessionId, value))?.ok === true)
+      }
+      return { enabled, disabled, toggle, save }
+    }
+    function TeamControls(props) {
+      const actions = useTeamActions(props)
+      if (!actions) return null
+      const { team, t } = props, { enabled, disabled, toggle, save } = actions
+      return h(React.Fragment, null, option(t('teamHere'), enabled, e => toggle(e.target.checked), disabled),
+        team.form && h(TeamDefault, { form:team.form, t, disabled, save }))
+    }
     const supports = (m, effort) => m?.reasoning?.efforts?.some(l => l.id === effort)
+    // Legacy worker defaults carry their effort in a routing alias. Resolve it
+    // for display only; never change the session's stored route when rendering.
+    function pickerSelection(current) {
+      const alias = current?.provider === REMOTE && /^(remote-[a-f0-9]{64})--agent-effort-([a-zA-Z0-9_-]{1,64})$/.exec(current.model)
+      return { id: alias ? alias[1] : current?.model, effort: current?.reasoningEffort ?? (alias ? alias[2] : undefined) }
+    }
     const modelRank = m => ({'gpt-6.3-astra':0,'gpt-6.2-sol':1,'gpt-6.2-astra':2})[baseId(m)] ?? 3
-    function Picker({ t, directory, sessionId, useSession, locked, useDocumentPortal }) {
+    function Picker({ t, directory, sessionId, useSession, locked, useDocumentPortal, teams, useProjection, useSessions, useAccess }) {
+      const team = useSyncExternalStore(teams.subscribe, teams.read)
+      const teamActive = useProjection?.('agentTeam', v => v?.enabled === true)
       const state = useSyncExternalStore(directory.store.subscribe, directory.store.getSnapshot, directory.store.getSnapshot)
       const { current, groups } = state
+      const { id: selectedId, effort: currentEffort } = pickerSelection(current)
+      const child = useSession(s => s.subagent !== null)
+      const listedChild = useSessions?.(s => s.byId[sessionId]?.origin === 'subagent')
+      const rootChat = !child && !listedChild
       const Portal = useDocumentPortal()
       const busy = useSession(s => s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0 || s.removed || (s.subagent && s.subagent.mode !== 'continuable')) || !!locked
       const trigger = useRef(null), dialog = useRef(null), inFlight = useRef(false)
@@ -997,29 +1111,33 @@ window.__ModuleLoader__.load({
       const [revision, bump] = React.useReducer(n => n + 1, 0), [now, setNow] = useState(Date.now)
       const remote = current?.provider === REMOTE
       const localGroup = groups.find(g => g.id === CHAT)
-      const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision)
-      const selectedKey=remote ? current.model?.split('--agent-effort-')[0] : undefined
-      const { data, loading, refresh, savedDefault } = useSnapshot(open && tab === 'remote', false, remote || open, selectedKey)
+      const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision, rootChat)
+      const selectedKey=remote ? selectedId : undefined
+      const { data, loading, refresh, refreshCatalog, savedDefault } = useSnapshot(open && tab === 'remote', false, remote || open, selectedKey)
       const [draft, setDraft] = useState(null), [menuRevision, redraw] = React.useReducer(n=>n+1,0)
       const previous = useRef(new Map()), resetBusy = useRef(false), resetFlow = useRef(false)
       const online = data?.state === 'connected'
-      const remotes = online ? data.accounts ?? [] : []
-      const slots = (local?.accounts ?? []).map(a => ({ ...a, ...local.quotas?.get(a.id), provider: CHAT, models: localGroup?.models ?? [] }))
+      // Continuable workers may change models on their current account, but
+      // their picker must not suggest a different account if the binding drops.
+      const accounts = online ? data.accounts ?? [] : []
+      const remotes = rootChat ? accounts : accounts.filter(a => remote && findModel(a, selectedKey))
+      const slots = (local?.accounts ?? []).filter(a => rootChat || a.id === local.sessionAccountId)
+        .map(a => ({ ...a, ...local.quotas?.get(a.id), provider: CHAT, models: localGroup?.models ?? [] }))
       const others = groups.filter(g => g.id !== REMOTE && g.id !== CHAT && g.models.length)
       const showLocal = !!localGroup && (slots.length > 0 || current?.provider === CHAT || local?.failed)
       const selectedRemote = remote ? remotes.find(row => findModel(row, selectedKey)) : undefined
       const localSelection = slots.find(a => a.id === local?.sessionAccountId)
       const selected = remote ? selectedRemote : current?.provider === CHAT ? localSelection : undefined
-      const known = findModel(groups.find(g => g.id === current?.provider), current?.model)
-      const activeModel = findModel(selected, current?.model) ?? known
+      const known = findModel(groups.find(g => g.id === current?.provider), selectedId)
+      const activeModel = findModel(selected, selectedId) ?? known
       const unavailable = remote ? (!online || data?.catalogError || (data?.accounts ? !selectedRemote : state.routable === false))
         : !!current && (state.routable === false || (current.provider === CHAT && !!local && !localSelection))
       const quota = primary(selected)
       const modelTitle = activeModel ? display(activeModel) : t('model')
-      const shortTitle = [modelTitle, current?.reasoningEffort].filter(Boolean).join(' · ')
+      const shortTitle = [modelTitle, currentEffort].filter(Boolean).join(' · ')
       const recovering=!!data?.recovery || data?.state==='restarting'
       const availability=remote && recovering ? t('checking') : t('unavailable')
-      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, unavailable && availability].filter(Boolean).join(' · ')
+      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, teamActive && t('teamActive'), unavailable && availability].filter(Boolean).join(' · ')
       const rows = tab === 'remote' ? remotes : tab === 'chat' ? slots : others
       const activeId = tab === 'other' ? current?.provider : tab === 'chat' ? localSelection?.id : selectedRemote?.id
       const row = rows.find(a => a.id === (preview ?? activeId)) ?? (preview ? undefined : rows[0])
@@ -1030,13 +1148,13 @@ window.__ModuleLoader__.load({
       const remoteTab = tab === 'remote', chat = row?.provider === CHAT
       const credits = useCredits(remotes, open && remoteTab && online ? data.nonce : null, revision, resetFlow)
       if (chat) models.sort((a,b)=>modelRank(a)-modelRank(b))
-      const active = rowActive && findModel(row,current.model)
+      const active = rowActive && findModel(row,selectedId)
       const pending = !active && draft?.account === row?.id && draft?.provider === provider ? draft : null
       const model = active || (chat && (findModel(row,pending?.model) ?? models[0]))
       const variants = model ? row.models.filter(m => baseId(m) === baseId(model)).sort((a,b) => size(a) - size(b)) : []
       const levels = model?.reasoning?.efforts ?? []
-      const previewEffort = !highCost(current?.reasoningEffort) && supports(model,current?.reasoningEffort) ? current.reasoningEffort : undefined
-      const selectedEffort = (active ? current.reasoningEffort : pending?.effort ?? previewEffort) ?? model?.reasoning?.defaultEffort
+      const previewEffort = !highCost(currentEffort) && supports(model,currentEffort) ? currentEffort : undefined
+      const selectedEffort = (active ? currentEffort : pending?.effort ?? previewEffort) ?? model?.reasoning?.defaultEffort
       const persistent = chat && selectedEffort === 'persistent'
       const buttons = chat ? levels.filter(l => l.id !== 'persistent') : levels
       const scope = JSON.stringify([provider,row?.id,baseId(model)])
@@ -1067,7 +1185,7 @@ window.__ModuleLoader__.load({
         } catch { setError('defaultFailed'); refresh() }
       }
       async function toggleDefault() {
-        if (inFlight.current || !data?.nonce || (!data.defaultModel && (!current || unavailable))) return
+        if (!rootChat || inFlight.current || !data?.nonce || (!data.defaultModel && (!current || unavailable))) return
         inFlight.current = true; setSaving(true); setError('')
         try {
           await saveDefault(data.defaultModel ? null : {provider:current.provider,model:current.model,
@@ -1093,10 +1211,10 @@ window.__ModuleLoader__.load({
         if (blocked || inFlight.current || !target || !account || !provider || !findModel(account, target.id)) return
         if (provider === REMOTE && !online) return
         if (effort && !supports(target,effort)) { setError('mismatch'); return }
-        const preferred = current?.reasoningEffort
+        const preferred = currentEffort
         const retain = !highCost(preferred) && supports(target,preferred)
         const reasoningEffort = effort ?? (retain ? preferred : target.reasoning?.defaultEffort)
-        if (highCost(reasoningEffort) && !(active && account.id === row.id && baseId(active) === baseId(target) && current.reasoningEffort === reasoningEffort)
+        if (highCost(reasoningEffort) && !(active && account.id === row.id && baseId(active) === baseId(target) && currentEffort === reasoningEffort)
           && !window.confirm(t(reasoningEffort === 'persistent' ? 'persistentCost' : 'cost'))) return
         inFlight.current = true; setSaving(true); setError('')
         let binding = false, bound = false
@@ -1124,7 +1242,7 @@ window.__ModuleLoader__.load({
           const result = await directory.select(choice)
           if (!result.ok) throw new Error()
           setPreview(account.id); setDraft(null)
-          if (data?.defaultModel) await saveDefault({...choice,...(provider === CHAT && {accountId:account.id})})
+          if (rootChat && data?.defaultModel) await saveDefault({...choice,...(provider === CHAT && {accountId:account.id})})
         } catch (e) {
           // There is no atomic two-service selection or unbind API. Compensate
           // only a confirmed change that another window has not superseded.
@@ -1142,7 +1260,7 @@ window.__ModuleLoader__.load({
         setPreview(account.id); setQuery(''); setDraft(null); setError('')
         // A click can switch accounts immediately only when the exact underlying
         // provider + model is present. Otherwise it is a preview until model click.
-        if (busy || current?.provider !== provider || !selected || selected.provider !== account.provider || selected.id === account.id || highCost(current?.reasoningEffort)) return
+        if (busy || current?.provider !== provider || !selected || selected.provider !== account.provider || selected.id === account.id || highCost(currentEffort)) return
         const exact = account.models.find(m => nativeId(m) === nativeId(activeModel))
         if (exact) void choose(exact, account)
       }
@@ -1158,6 +1276,7 @@ window.__ModuleLoader__.load({
         h('style', null, pickerCss),
         h('button', { ref: trigger, type: 'button', className: 'lrt-picker-trigger', title, 'aria-label': title, onClick: toggle,
           disabled: !!locked, 'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-offline': !!unavailable && !(remote && recovering) },
+          teamActive && h('small',{title:t('teamActive'),style:{color:accent}},'Team'),
           h('span', { className: 'lrt-trigger-model' }, remote && '☁ ', shortTitle),
           selected && h('span', { className: 'lrt-trigger-account' }, '· ' + compact(selected.label)),
           (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? availability : quotaText(quota, now, t)), ' ▾'),
@@ -1169,7 +1288,7 @@ window.__ModuleLoader__.load({
                 showLocal && tabButton('chat', 'ChatGPT'), tabButton('other', t('other')), tabButton('remote', t('remote'))),
               remoteTab && !!data?.updatedAt && h('time',{title:`${t('updated')}: ${new Date(data.updatedAt).toLocaleString()}`},new Date(data.updatedAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})),
               h('button', { className: 'lrt-icon', type: 'button', disabled: saving, 'aria-label': t('refresh'), title: t('refresh'),
-                onClick: () => { setError(''); redraw(); refresh(); bump(); void load() } }, '↻'),
+                onClick: () => { setError(''); redraw(); refreshCatalog(); bump(); void load() } }, '↻'),
               h('button', { className: 'lrt-icon', type: 'button', disabled:resetBusy.current, 'aria-label': t('close'), title: t('close'),
                 onClick: () => { setOpen(false); trigger.current?.focus() } }, '×')),
             tab === 'other' && h('input', { className: 'lrt-input lrt-picker-search', value: query, placeholder: t('search'), 'aria-label': t('search'), onChange: e => setQuery(e.target.value) }),
@@ -1188,17 +1307,18 @@ window.__ModuleLoader__.load({
                 rows.map(g => h('option', { key: g.id, value: g.id }, `${g.name || g.id} · ${t('local')}`))),
               tab !== 'other' && rows.length > 0 && h(AccountCards, { rows, preview: row?.id, selected: selected?.id, pick, saving, t, now, resets:remoteTab ? credits : null }),
               remoteTab && chat && h(ResetMenu,{key:JSON.stringify([row.id,row.label,data.nonce,menuRevision]),account:row,credits:credits.get(row.id),nonce:data.nonce,t,flow:resetFlow,
-                disabled:saving || state.status === 'selecting' || !!locked, update:()=>{refresh();bump()},lock:lockReset,warn:()=>setError('unknown')}),
+                disabled:saving || state.status === 'selecting' || !!locked, update:()=>{refreshCatalog();bump()},lock:lockReset,warn:()=>setError('unknown')}),
               row && !active && tab !== 'other' && info(t('preview')),
               (levels.length > 0 || variants.length > 1 || persistent) && h('div', { className: 'lrt-efforts', role: 'group', 'aria-label': t('effort'), 'data-six': buttons.length === 6 },
                 buttons.map((level, index) => cell(level.id, level.id, selectedEffort === level.id, () => configure(model,level.id), index, true,persistent)),
                 chat && (persistent || supports(model,'persistent')) && option(t('persistent'),persistent,()=>configure(model,persistent ? restore : 'persistent'),blocked || (persistent && !restore),t('more')),
                 variants.length > 1 && h('div', { className: 'lrt-context', role: 'group', 'aria-label': t('context') }, h('span', null, t('context')),
                   variants.map((v, index) => cell(v.id, [size(v) ? `${size(v)}k` : '', nativeId(v) === baseId(v) && t('standard')].filter(Boolean).join(' · '),
-                    model.id === v.id, () => configure(v,active ? current.reasoningEffort : pending?.effort,true), index + 7, true)),h('small',null,t('bigger')))),
+                    model.id === v.id, () => configure(v,active ? currentEffort : pending?.effort,true), index + 7, true)),h('small',null,t('bigger')))),
               models.length > 0 && h('div', { className: 'lrt-model-grid' }, models.map((m, index) => cell(m.id, display(m), !!model && baseId(model) === baseId(m), () => applyModel(m), index))),
               (row || tab === 'other') && !models.length && state.status !== 'loading' && info(t('none')),
-              data && Object.hasOwn(data,'defaultModel') && option(t('newChats'),!!data.defaultModel,toggleDefault,
+              team && useAccess && useSessions && useProjection && h(TeamControls, { teams, team, sessionId, useSession, useSessions, useAccess, useProjection, t, blocked, inFlight, setSaving, setError }),
+              rootChat && data && Object.hasOwn(data,'defaultModel') && option(t('newChats'),!!data.defaultModel,toggleDefault,
                  !data.nonce || saving || state.status === 'selecting' || (!data.defaultModel && (!active || unavailable || (current.provider === CHAT && !localSelection)))))))))
     }
     return {
@@ -1206,9 +1326,10 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(ns, copy), 'LLM remote: locale')
         const t = ctx.locale.bind(ns)
+        const teams = teamServices(ctx)
         ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: ns, locale: ns, order: 43, label: () => t('title') }, () => h(Settings, { t })))
         ctx.slots.inject('conversation.input.model', () => ctx.slots.register({ name: 'conversation.input.model', priority: -110, locale: ns },
-          props => h(Picker, { ...props, key: props.sessionId, t, directory: ctx.modelDirectories.directoryFor(props.sessionId) })))
+          props => h(Picker, { ...props, key: props.sessionId, t, teams, directory: ctx.modelDirectories.directoryFor(props.sessionId) })))
       },
     }
   },

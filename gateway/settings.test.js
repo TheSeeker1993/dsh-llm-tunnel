@@ -58,6 +58,18 @@ test('slot search permission is opt-in, bound to the current generation, and abs
   assert.equal((await f.get()).ok,true)
 })
 
+test('a revoked last search slot cannot block stopping or unpairing a live gateway',async()=>{
+  const f=fixture(), peer='100.64.1.2'
+  const live={...defaults,enabled:true,peer,searchEnabled:true,searchSlots:['a'.repeat(64)]}
+  installSettings(f.ctx,live,()=>f.bridge)
+  const {nonce}=await (await f.get()).json()
+  assert.equal((await f.post(nonce,live)).status,400)
+  for (const change of [{enabled:false},{peer:''}]) {
+    assert.equal((await f.post(nonce,{...live,...change,searchSlots:[]})).status,200)
+    assert.deepEqual(f.saved(),{retained:42,...defaults,enabled:true,peer,...change})
+  }
+})
+
 test('directory suggests public IDs only, without granting access or losing manual IDs', async () => {
   const f = fixture()
   f.ctx.llm.listProviders = () => ['kimi', 'openai-codex', 'chatgpt-session', 'llm-remote', 'kimi', '*', null, 'deepseek']

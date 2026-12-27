@@ -20,7 +20,7 @@ try {
     }
     & $go test -tags ts_omit_logtail -mod=readonly -trimpath ./...
     if ($LASTEXITCODE) { throw 'Go tests failed' }
-    & $go build -tags ts_omit_logtail -mod=readonly -trimpath -ldflags '-s -w' -o dsh-llm-tunnel.exe .
+    & $go build -tags ts_omit_logtail -mod=readonly -trimpath -buildvcs=false -ldflags '-s -w' -o dsh-llm-tunnel.exe .
     if ($LASTEXITCODE) { throw 'Go build failed' }
     & $go run ./notices.go $go
     if ($LASTEXITCODE) { throw 'License collection failed' }

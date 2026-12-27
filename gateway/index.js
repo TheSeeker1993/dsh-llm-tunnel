@@ -12,7 +12,7 @@ export function apply(ctx, config) {
     void sweep()
     const providers = createProviders(ctx, allowedProviders)
     const catalog=providers.catalog
-    providers.catalog=async()=> (await catalog()).map(row=>row.provider==='chatgpt-session'?{...row,search:search.capability(row.id)}:row)
+    providers.catalog=async signal=> (await catalog(signal)).map(row=>row.provider==='chatgpt-session'?{...row,search:search.capability(row.id)}:row)
     providers.search=search.search
     localAgents(ctx,providers)
     providers.withImages = (signal,dispatch) => withImages(ctx,signal,dispatch)

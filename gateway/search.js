@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { issue,slotId,searchInput,searchOutput,safeCode } from './search.mjs'
 
-// Proposed public interface. Multi-Account 0.5.18 does NOT implement it.
+// Multi-Account 0.5.20+ local Host contract (chatgptSlotSearch v1).
 // Never emulate an initiator, read an OAuth grant or call the global web service.
 export function gatewaySearch(ctx,settings) {
   let last
@@ -13,11 +13,16 @@ export function gatewaySearch(ctx,settings) {
   function slots(api) {
     const records=api.listSlots()
     if (!Array.isArray(records) || records.length>128) throw issue('NO_ADAPTER')
-    const seen=new Set()
+    const seen=new Set(),labels=new Set()
     return records.map(s=>{
       if (!slotId(s?.account) || seen.has(s.account) || typeof s.generation!=='string' || !/^[a-zA-Z0-9_-]{16,128}$/.test(s.generation)) throw issue('NO_ADAPTER')
       seen.add(s.account)
       const binding=createHash('sha256').update(JSON.stringify([s.account,s.generation])).digest('hex')
+      // The owner matches slots by this short label in two independent UIs.
+      // Never let an ambiguous label authorize a different subscription.
+      const label=binding.slice(0,8)
+      if (labels.has(label)) throw issue('NO_ADAPTER')
+      labels.add(label)
       return {account:s.account,generation:s.generation,binding,ready:s.ready===true}
     })
   }
@@ -27,9 +32,9 @@ export function gatewaySearch(ctx,settings) {
   }
   function check(account) {
     const api=service()
-    if (!settings.searchEnabled) throw issue('OFF')
+    if (settings.searchEnabled!==true) throw issue('OFF')
     const slot=slots(api).find(s=>s.account===account)
-    if (!slot?.ready || !settings.searchSlots?.includes(slot.binding)) throw issue('REVOKED')
+    if (!slot?.ready || !Array.isArray(settings.searchSlots) || !settings.searchSlots.includes(slot.binding)) throw issue('REVOKED')
     return {api,slot}
   }
   function capability(account) {
