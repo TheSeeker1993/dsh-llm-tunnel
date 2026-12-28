@@ -67,7 +67,8 @@ window.__ModuleLoader__.load({
         mixApproval:'DeepSeek — только разово, на один запрос модели. Без подтверждения DSH запуск запрещён. После изменения правил запустите новых агентов.',
         mixFail:'Проверка не пройдена. Обновите список, проверьте доступ и повторите.',mixSave:'Сохранить правила субагентов',
         searchTitle:'ChatGPT через LLM Tunnel',searchCheck:'Проверить поддержку без поиска',searchEnable:'Разрешить поиск',searchStop:'Запретить поиск',searchSelection:'Поиск / загрузка страниц',
-        searchGuide:'Для всего профиля: Плагины → Веб-поиск и загрузка страниц → ChatGPT · LLM Tunnel → Сохранить. Для загрузки выберите прямой HTTP. Автовыбор может расходовать DeepSeek. После проверки разрешите поиск здесь. Только аккаунт удалённого GPT-чата; запрос уходит на работу и расходует квоту GPT.',
+        searchGuide:'Проверьте поддержку и разрешите поиск. Для llm-remote автоматический и платный поиск DeepSeek заблокированы. Запрос уходит на рабочий ПК и расходует квоту выбранного GPT. Для загрузки страниц нужен прямой HTTP.',
+        searchSetup:'Настроить ChatGPT + HTTP и разрешить поиск',searchConfirm:'Для ВСЕГО профиля DSH закрепить поиск ChatGPT · LLM Tunnel и прямую загрузку HTTP? В других чатах этот поиск будет недоступен. Выключение поиска не вернёт старого провайдера.',srHTTP_REQUIRED:'Загрузка заблокирована: выберите прямой HTTP',
         searchUnknown:'Выбор не подтверждён',searchRegistered:'Провайдер зарегистрирован',searchCount:'Источников',searchFail:'Настройка не сохранена. Проверьте выбор и поддержку.',
         srUNKNOWN:'Поддержка не проверена',srOK:'Поддержка подтверждена каталогом',srOFF:'Поиск выключен',srNO_SLOT:'Нет привязки GPT',srOLD_GATEWAY:'Обновите рабочий шлюз',srNO_ADAPTER:'На шлюзе нужен Multi-Account 0.5.20 или новее с chatgptSlotSearch v1.',srREVOKED:'Доступ отозван или привязка изменена',srLIMIT:'Лимит поиска',srTIMEOUT:'Время истекло',srABORTED:'Отменено',srUNCONFIRMED:'Нет подтверждения поиска',srINVALID:'Недопустимый запрос',srSIZE:'Ответ слишком большой',srOFFLINE:'Нет связи со шлюзом',srFAILED:'Ошибка поиска',srNOT_PINNED:'Поиск не закреплён',srNO_WEB:'Сервис поиска не подключён',
         title: 'LLM · Клиент', enabled: 'Включить туннель Tailscale', peer: 'Tailscale IPv4 рабочего шлюза',
@@ -124,6 +125,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         enabledSearch:'Allowed',
+        searchSetup:'Set ChatGPT + HTTP and allow search',searchConfirm:'Pin ChatGPT · LLM Tunnel and direct HTTP for this entire DSH profile? Other chats cannot use this search. Disabling search will not restore the previous provider.',srHTTP_REQUIRED:'Fetch blocked: select direct HTTP',
         stagepolicy:'Permissions',stagecatalog:'Catalog',stagesearch:'Search',stageproof:'Verify results',
         mixTitle:'Subagents · Allow other providers',mixHint:'All remote GPT chats in this profile. Runs via home DSH; model charges may apply. New independent workers only. Does not authorize search or fetch.',
         mixFind:'Check DSH models',mixEmpty:'No available routes. Allow the exact pair in DSH subagent settings first.',mixNo:'Denied',mixYes:'Explicit choice',mixOnce:'Owner approval per task',mixReset:'Clear list',mixApproval:'DeepSeek requires one-time approval. If DSH cannot ask the owner, launch is denied. Start new workers after policy changes.',mixFail:'Check failed. Refresh the list and verify access.',mixSave:'Save worker rules',
@@ -187,6 +189,7 @@ window.__ModuleLoader__.load({
       },
       zh: {
         enabledSearch:'已允许',
+        searchSetup:'设置 ChatGPT + HTTP 并允许搜索',searchConfirm:'为整个 DSH 配置固定 ChatGPT · LLM Tunnel 和直接 HTTP 抓取？其他对话将无法使用此搜索。禁用后不会恢复原提供商。',srHTTP_REQUIRED:'已阻止抓取：请选择直接 HTTP',
         stagepolicy:'权限',stagecatalog:'目录',stagesearch:'搜索',stageproof:'验证结果',
         mixTitle:'子智能体 · 允许其他提供商',mixHint:'适用于此配置的所有远程 GPT 对话。通过家庭 DSH 运行，可能产生费用。仅限新建独立智能体，不授权搜索或网页抓取。',mixFind:'检查 DSH 模型',mixEmpty:'没有可用模型。请先在 DSH 子智能体设置中允许具体的提供商与模型。',mixNo:'禁止',mixYes:'仅明确指定',mixOnce:'每项任务由所有者确认',mixReset:'清空列表',mixApproval:'DeepSeek 仅可单次确认；无法确认时禁止启动。更改策略后请创建新的子智能体。',mixFail:'检查失败，请刷新并检查权限。',mixSave:'保存子智能体规则',
         searchTitle:'通过 LLM Tunnel 使用 ChatGPT',searchCheck:'仅检查支持，不搜索',searchEnable:'允许搜索',searchStop:'禁用搜索',searchSelection:'搜索 / 网页抓取',searchGuide:'适用于整个配置：插件 → 网络搜索与抓取 → ChatGPT · LLM Tunnel → 保存。建议直接 HTTP 抓取。自动模式可能产生 DeepSeek 费用。检查后在此允许搜索。仅限当前远程 GPT 账号，查询将发送到网关并消耗 GPT 配额。',searchUnknown:'未确认选择',searchRegistered:'提供商已注册',searchCount:'来源',searchFail:'未保存。请检查选择与支持。',
@@ -533,14 +536,17 @@ window.__ModuleLoader__.load({
       const [pending,setPending]=useState(''),controller=useRef(null)
       useEffect(()=>()=>controller.current?.abort(),[])
       const policy=edit??data.mixed,search=data.search
+      const needsSetup=search && (search.selected!=='llm-tunnel-chatgpt'||search.fetch!=='http')
       const same=(a,b)=>a.provider===b.provider && a.model===b.model
       async function run(action) {
         if (busy) return
+        if (action==='setup' && !window.confirm(t('searchConfirm'))) return
         setBusy(true);setPending(action);setMessage('')
         const abort=controller.current=new AbortController()
         try {
           const query=action==='lookup'?'?mixedModels':action==='check'?'?searchCheck':''
-          const body=query?undefined:action==='mixed'?{action,mixed:policy}:{action:'searchPolicy',search:{revision:search.revision,enabled:!search.enabled}}
+          const body=query?undefined:action==='mixed'?{action,mixed:policy}:{action:'searchPolicy',search:{revision:search.revision,
+            ...(action==='setup'?{enabled:true,pinWeb:true,webRevision:search.webRevision}:{enabled:!search.enabled})}}
           const result=await request(query,AbortSignal.any([abort.signal,AbortSignal.timeout(30000)]),body,data.nonce)
           if (abort.signal.aborted) return
           if (query && result.nonce!==data.nonce) throw Error()
@@ -579,8 +585,12 @@ window.__ModuleLoader__.load({
           h('div',{style:muted},t('searchGuide')),
           h('div',{role:'status'},search.registered && t('searchRegistered')+' · ',t('searchSelection'),': ',label(search.selected),' / ',label(search.fetch)),
           h('div',{role:'status'},t('sr'+search.support)),
-          h('div',{style:row},button(t('searchCheck'),()=>run('check'),busy),button(t(search.enabled?'searchStop':'searchEnable'),()=>run('toggle'),busy||!search.enabled && (search.support!=='OK'||search.selected!=='llm-tunnel-chatgpt'),true)),
-          ['check','toggle'].includes(pending) && progress(),message==='searchFail' && feedback,
+          search.selected!=='llm-tunnel-chatgpt' && alert(t('srNOT_PINNED')),
+          search.fetch!=='http' && alert(t('srHTTP_REQUIRED')),
+          h('div',{style:row},button(t('searchCheck'),()=>run('check'),busy),
+            needsSetup && button(t('searchSetup'),()=>run('setup'),busy||search.support!=='OK'||!Number.isSafeInteger(search.webRevision),true),
+            (search.enabled||search.selected==='llm-tunnel-chatgpt') && button(t(search.enabled?'searchStop':'searchEnable'),()=>run('toggle'),busy||!search.enabled && search.support!=='OK',true)),
+          ['check','toggle','setup'].includes(pending) && progress(),message==='searchFail' && feedback,
           search.last && h('div',{style:muted},`${t('stage'+search.last.stage)} · ${search.last.code==='OK'?'OK':t('sr'+search.last.code)} · #${search.last.slot??'—'} · ${search.last.ms} ms · ${t('searchCount')}: ${search.last.count}`)))
     }
 

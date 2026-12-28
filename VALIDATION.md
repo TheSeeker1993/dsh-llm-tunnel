@@ -1,4 +1,4 @@
-# Проверка LLM Tunnel 1.10.0
+# Проверка LLM Tunnel 1.10.1
 
 ## Воспроизведение
 
@@ -23,7 +23,7 @@ foreach ($test in 'shared/compatibility.cjs','shared/runtime-smoke.mjs','shared/
 }
 & $env:DSH_NODE_EXECUTABLE shared/multi-account-smoke.mjs $env:LLM_TUNNEL_MA_DIR | Out-String
 if ($LASTEXITCODE) { throw 'Multi-Account' }
-& $env:DSH_NODE_EXECUTABLE .tools/ma0522/scripts/smoke-slot-search.mjs gateway/search.js 1.10.0 | Out-String
+& $env:DSH_NODE_EXECUTABLE .tools/ma0522/scripts/smoke-slot-search.mjs gateway/search.js 1.10.1 | Out-String
 if ($LASTEXITCODE) { throw 'Slot search' }
 ```
 

@@ -3,7 +3,7 @@
 // matching versions under <stand>/node_modules. 0.4 also needs dsh-agent-team and dsh-auxiliary-model.
 // node shared/runtime-smoke.mjs <stand>/node_modules [directory containing dsh-llm-gateway and dsh-llm-remote]
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
@@ -53,6 +53,9 @@ const {LlmRuntime,LlmAdapter}=await load('@deepseek-ai/dsh-llm')
 const {AgentRegistry}=await load('@deepseek-ai/dsh-agent')
 const provider='chatgpt-session',model='gpt-6.3-astra',remote='llm-remote'
 const slots=['A','B'].map(id=>({id,label:`Slot ${id}`,configured:true}))
+const webSettings={},searchCalls=[]
+const searchSlots=slots.map(({id})=>({account:'chatgpt:'+id,generation:id.repeat(32),ready:true}))
+const grants=searchSlots.map(({account,generation})=>createHash('sha256').update(JSON.stringify([account,generation])).digest('hex'))
 const bindings=new Map(),calls=[]
 const pending=new Map(['until-disconnect','until-unload'].map(key=>[key,Promise.withResolvers()]))
 const info={provider,id:model,name:'Astra',inputModalities:['text','image'],context:{contextWindow:272000},
@@ -109,14 +112,29 @@ async function host(role){
   }})
   ctx.provide('connection',{fetch:{register:r=>{assert.ok(!routes.has(r.path));routes.set(r.path,r)}},
     createSharedFetchHandler:()=>({fetch:local})})
-  if(role==='gateway') ctx.llm.registerAdapter([provider],new Synthetic())
+  if(role==='gateway') {
+    ctx.llm.registerAdapter([provider],new Synthetic())
+    ctx.provide('chatgptSlotSearch',{version:1,listSlots:()=>searchSlots,async searchSlot({account,generation}){
+      searchCalls.push(account)
+      return {account,generation,completed:true,sources:[{url:'https://example.org/'}]}
+    }})
+  } else {
+    const {WebRuntime}=await load('@deepseek-ai/dsh-web')
+    const web=new WebRuntime(ctx,{searchProvider:{get:()=>webSettings.searchProvider},fetchProvider:{get:()=>webSettings.fetchProvider}})
+    web.registerFetchProvider({id:'http',available:()=>true,fetch:()=>assert.fail()})
+    web.registerSearchProvider({id:'deepseek-search-api',available:()=>true,search:()=>{searchCalls.push('paid');throw Error('wrong route')}})
+    ctx.provide('settings',{describe:()=>[{ns:'web',revision:7,value:webSettings}],update(ns,patch,revision){
+      assert.equal(ns,'web');assert.equal(revision,7);Object.assign(webSettings,patch)
+    }})
+  }
   const plugin=await import(bundle(role))
-  const fiber=await ctx.plugin(plugin,{enabled:true,peer:role==='gateway'?'100.64.0.2':'100.64.0.1',allowedProviders:[]})
+  const fiber=await ctx.plugin(plugin,{enabled:true,peer:role==='gateway'?'100.64.0.2':'100.64.0.1',allowedProviders:[],
+    ...role==='gateway' && {searchEnabled:true,searchSlots:grants}})
   await fiber.await()
   const path='/api/dsh-llm-'+role
   assert.ok(routes.has(path),`${role} did not register its settings route: state ${fiber.state}, missing: ${plugin.inject.filter(k=>!ctx.get(k))}, paths: ${[...routes.keys()]}`)
-  return {ctx,fiber,async status(query=''){
-    const res=await routes.get(path).fetch(new Request(`http://localhost${path}${query}`))
+  return {ctx,fiber,async status(query='',options){
+    const res=await routes.get(path).fetch(new Request(`http://localhost${path}${query}`,options))
     assert.equal(res.status,200);return res.json()
   }}
 }
@@ -202,6 +220,23 @@ try {
   assert.deepEqual(rows.map(row=>[row.id,row.limits[0].remaining]),[['chatgpt:A',85],['chatgpt:B',85]])
   const ids=rows.map(row=>row.models[0].id)
   assert.notEqual(...ids)
+  const route={provider:remote,model:ids[1]}
+  const agent={id:'local-private-worker',session:{requestContext:()=>route,seq:0,snapshotEvents:()=>[]},model:{current:()=>route}}
+  const search=()=>{
+    const exec={agent,name:'web_search',signal:AbortSignal.timeout(3000)}
+    return home.ctx.waterfall('tools/execute',exec,()=>home.ctx.web.search({query:'synthetic',llmProvider:remote},exec.signal))
+  }
+  await assert.rejects(search(),/OFF/)
+  const {search:policy,nonce}=await home.status('?searchCheck')
+  assert.equal(policy.support,'OK')
+  await home.status('',{method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},
+    body:JSON.stringify({action:'searchPolicy',search:{enabled:true,pinWeb:true,revision:policy.revision,webRevision:policy.webRevision}})})
+  const registry=home.ctx.agents, original=registry.get
+  registry.get=id=>id===agent.id?agent:original.call(registry,id)
+  try {
+    assert.equal((await search()).sources.length,1)
+    assert.deepEqual(searchCalls,['chatgpt:B'])
+  } finally {registry.get=original}
   const request=(question,purpose)=>Array.fromAsync(home.ctx.llm.stream({provider:remote,model:ids[1],reasoningEffort:'high',purpose,
     signal:AbortSignal.timeout(5000),messages:[{role:'user',content:[{type:'text',text:question}]}]}))
   const interrupt=async(question,stop)=>{

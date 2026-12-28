@@ -15,10 +15,11 @@ export function installSearch(ctx,remote,bridge,table) {
     old.abort()
   }
   let live=false,busy=false,last,WebError,epoch,capability
-  function settings() {
-    try {return ctx.get('settings')?.describe({redactSecrets:true}).find(row=>row.ns==='web')?.value}
+  function webForm() {
+    try {return ctx.get('settings')?.describe({redactSecrets:true}).find(row=>row.ns==='web')}
     catch {return undefined}
   }
+  const settings=()=>webForm()?.value
   function get() {
     try {
       const saved=JSON.parse(table.get(key)??'null')
@@ -27,8 +28,8 @@ export function installSearch(ctx,remote,bridge,table) {
     return {enabled:false,revision:'initial'}
   }
   function snapshot() {
-    const config=settings(),policy=get()
-    return {...policy,registered:live,selected:label(config?.searchProvider),fetch:label(config?.fetchProvider),last,
+    const form=webForm(),config=form?.value,policy=get()
+    return {...policy,registered:live,webRevision:form?.revision,selected:label(config?.searchProvider),fetch:label(config?.fetchProvider),last,
       support:!live?'NO_WEB':!remote.available()?'OFFLINE':epoch===remote.epoch() && capability ? capability:'UNKNOWN'}
   }
   async function probe(signal) {
@@ -49,7 +50,17 @@ export function installSearch(ctx,remote,bridge,table) {
       if (value.enabled) {
         await probe(signal)
         if (capability!=='OK') throw issue(capability)
-        if (settings()?.searchProvider!==searchId) throw issue('NOT_PINNED')
+        // Only the explicit, confirmed profile-wide action may change DSH.
+        // Never restore a previous (possibly paid) provider on disable/failure.
+        if (value.pinWeb===true) {
+          const form=webForm(), rev=value.webRevision
+          if (!Number.isSafeInteger(rev) || rev!==form?.revision || !ctx.get('web')?.listProviders().fetch.some(p=>p.id==='http')) throw issue('INVALID')
+          signal?.throwIfAborted()
+          if (!live || stop.signal.aborted || value.revision!==get().revision) throw issue('REVOKED')
+          await ctx.get('settings').update('web',{searchProvider:searchId,fetchProvider:'http'},rev)
+        }
+        const config=settings()
+        if (config?.searchProvider!==searchId || (value.pinWeb===true && config.fetchProvider!=='http')) throw issue('NOT_PINNED')
       }
       signal?.throwIfAborted()
       if (stop.signal.aborted || value.revision!==get().revision) throw issue('REVOKED')
@@ -65,25 +76,33 @@ export function installSearch(ctx,remote,bridge,table) {
   }
   ctx.on('session/event',(session,event)=>{if (event.type==='model/selection') cancel(session)})
   ctx.on('session/disposed',cancel)
+  ctx.on('settings/document-updated',ns=>{if(ns==='web') invalidate()})
   ctx.on('tools/execute',async (exec,next)=>{
-    if (exec.name!=='web_search' || !exec.agent) return calls.run(null,next)
-    const agent=exec.agent, route=agent.model.current()
-    // Do not leak remote searches to DSH's automatic provider if the owner
-    // clears the pin but leaves this profile's tunnel search switch enabled.
-    if (get().enabled && (route?.provider==='llm-remote' || agent.session.requestContext?.()?.provider==='llm-remote') &&
-        (!live || settings()?.searchProvider!==searchId)) {
-      const code=live?'NOT_PINNED':'NO_WEB'
+    if (!['web_search','web_fetch'].includes(exec.name) || !exec.agent) return calls.run(null,next)
+    const agent=exec.agent, route=agent.model.current(), request=agent.session.requestContext?.()
+    // DSH auto-routes llm-remote to deepseek-search-api. The off switch is a
+    // denial, not permission to delegate to that provider. Check both routes:
+    // the model which issued the call may no longer be the selected model.
+    if (route?.provider!=='llm-remote' && request?.provider!=='llm-remote') return calls.run(null,next)
+    if (route?.provider!=='llm-remote' || request?.provider!=='llm-remote' || !route.model || route.model!==request.model) throw issue('NO_SLOT')
+    const config=settings()
+    const fetchOnly=exec.name==='web_fetch'
+    const code=fetchOnly ? (config?.fetchProvider==='http'?null:'HTTP_REQUIRED') :
+      !get().enabled?'OFF':!live?'NO_WEB':config?.searchProvider!==searchId?'NOT_PINNED':null
+    if (code) {
       last={stage:'policy',code,count:0,ms:0}
+      if (fetchOnly) throw Error('REMOTE_FETCH_HTTP_REQUIRED: select direct HTTP in DSH. No paid fetch was sent.')
       throw issue(code)
     }
-    if (route?.provider!=='llm-remote') return calls.run(null,next)
     const end=new AbortController(),session=agent.session
+    const original=exec.signal
+    exec.signal=AbortSignal.any([original,stop.signal,policyLifetime.signal,end.signal].filter(Boolean))
     const model=/^(remote-[a-f0-9]{64})(?:--agent-effort-[a-zA-Z0-9_-]{1,64})?$/.exec(route.model)?.[1]
     const first=model && remote.cachedAccount(model)?.search?.binding
     const scope={agent,model,first,route:{...route},seq:session.seq,epoch:remote.epoch(),revision:get().revision,end,signal:exec.signal}
     if (!active.has(session)) active.set(session,new Set())
     active.get(session).add(end)
-    try {return await calls.run(scope,next)} finally {active.get(session).delete(end);end.abort();scope.agent=null}
+    try {return await calls.run(fetchOnly?null:scope,next)} finally {exec.signal=original;active.get(session).delete(end);end.abort();scope.agent=null}
   })
   const provider={id:searchId,title:'ChatGPT · LLM Tunnel',description:{
     ru:'Только через разрешённый аккаунт удалённого чата. Возможен расход квоты ChatGPT. Нужен адаптер поиска по слоту.',

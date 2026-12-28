@@ -40,6 +40,24 @@ async function fixture(t) {
   return {agent,rows,hooks,sent,state,policy}
 }
 
+test('remote search and fetch cannot delegate to automatic or paid providers, even when disabled',async t=>{
+  const {hooks,policy}=await fixture(t)
+  await policy.save({enabled:false,revision:policy.snapshot().revision})
+  const remote={provider:'llm-remote',model:model('a')},local={provider:'chatgpt-session',model:'gpt'}
+  let dispatches=0
+  const attempt=(name,current,request)=>hooks['tools/execute']({name,agent:{model:{current:()=>current},session:{requestContext:()=>request}}},()=>++dispatches)
+  for(const name of ['web_search','web_fetch']) {
+    await assert.rejects(attempt(name,remote,remote),/OFF|HTTP_REQUIRED/)
+    for (const [a,b] of [[local,remote],[remote,local],[remote,undefined],[remote,{...remote,model:model('b')}]]) {
+      await assert.rejects(attempt(name,a,b),/NO_SLOT/)
+    }
+  }
+  assert.equal(dispatches,0)
+  assert.equal(await attempt('web_search',local,local),1)
+  assert.equal(await attempt('web_fetch',local,local),2)
+  assert.equal(await attempt('list_agents',remote,remote),3)
+})
+
 test('a live agent pins the slot across model changes, mixed chats and reconnects',async t=>{
   const {agent,rows,sent,state}=await fixture(t)
   const child=agent('worker',model('a')+'--agent-effort-high')
