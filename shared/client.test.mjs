@@ -15,7 +15,7 @@ function client(role = 'remote') {
   const marker = '    function TeamControls('
   vm.runInNewContext(source
     .replace(marker, '    Object.assign(globalThis, {teamServices, useTeamActions, saveDefaultTeam, copy, primary, localLimits, pickerSelection, searchState, searchAction})\n' + marker)
-    .replace('    function Editor(', '    globalThis.searchGrant = searchGrant\n    function Editor('), ctx)
+    .replace('    function Editor(', '    Object.assign(globalThis, {searchGrant, parseAddresses, confirmedSettings, addresses})\n    function Editor('), ctx)
   return ctx
 }
 
@@ -79,6 +79,26 @@ test('gateway search retains only valid grants and turns off on unpair, uncheck 
     [peer,{supported:false},[id],true],[peer,{supported:true,slots:[{binding:id,ready:false}]},[id],true]]) {
     assert.deepEqual(payload(...args), {searchEnabled:false,searchSlots:[]})
   }
+})
+
+test('gateway accepts one Tailscale IP per line and confirms each newly shared address set and search grant',()=>{
+  const {parseAddresses,addresses,confirmedSettings,window}=client('gateway')
+  const a='100.64.11.1', b='100.127.11.2', local='100.65.0.1'
+  const slots=['a'.repeat(64)],fields={enabled:true,allowedProviders:[],searchEnabled:true,searchSlots:slots}
+  assert.deepEqual([...addresses({peer:a})],[a])
+  assert.deepEqual([...parseAddresses(' '+a+'\r\n\n'+b+' ',local)],[a,b])
+  for(const bad of [a+'\n'+a,a+','+b,'::1','100.128.0.1','100.64.0.01','100.64.0.0/10',local,
+      Array.from({length:9},(_,i)=>'100.64.1.'+i).join('\n')]) assert.equal(parseAddresses(bad,local),null)
+  const seen=[]
+  const save=(current,text)=>structuredClone(confirmedSettings(current,parseAddresses(text,local),fields,key=>key))
+  window.confirm=message=>{seen.push(message);return !message.startsWith('confirmSearch')}
+  assert.equal(save({peer:a},a+'\n'+b),null)
+  assert.equal(seen.length,2);assert.ok(seen[0].includes(b));assert.ok(!seen[0].includes(a));assert.match(seen[1],/#aaaaaaaa/)
+  window.confirm=()=>true
+  assert.deepEqual(save({peer:a},a+'\n'+b),{...fields,peer:'',peers:[a,b],confirmPeers:[b],confirmSearch:slots})
+  window.confirm=()=>assert.fail('no permission expansion')
+  assert.deepEqual(save({peer:'',peers:[a,b]},b),{...fields,peer:b})
+  assert.deepEqual(save({peer:'',peers:[a,b]},b+'\n'+a),{...fields,peer:'',peers:[b,a]})
 })
 
 test('worker alias resolves to its exact catalog key and effort without rewriting a route', () => {

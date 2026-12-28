@@ -199,7 +199,9 @@ export function createProviders(ctx, allowedProviders = []) {
   // Remote capabilities never carry the plugin's CSRF value, credit ID or nonce.
   // Each transition requires a new token and explicit intent, and burns the
   // previous token synchronously. A transport failure never retries a consume.
-  const tickets = new Map(), resetting = new Set()
+  // The trusted channel comes from the helper, not the confirmation payload.
+  // Multi-Account has one confirmation per slot, so the lock stays global.
+  const tickets = new Map(), resetting = new Set(), creditEpoch = new Map()
   function prune() {
     for (const [key, ticket] of tickets) if (ticket.until <= Date.now()) tickets.delete(key)
   }
@@ -218,10 +220,18 @@ export function createProviders(ctx, allowedProviders = []) {
     const { accounts } = await local('accounts')
     if (!accounts.some(a => configured(a) && a.id === id)) throw unavailable()
   }
-  async function resets(accountId) {
+  async function resets(accountId, signal, channel) {
+    if (channel !== undefined && !text(channel, 128)) throw unavailable()
+    signal?.throwIfAborted()
     const id = resetId(accountId)
+    if (resetting.has(id)) throw unavailable()
+    const epoch = creditEpoch.get(id)
     await verifySlot(id)
-    const view = await local(`resets?accountId=${encodeURIComponent(id)}`)
+    const view = await local(`resets?accountId=${encodeURIComponent(id)}`, undefined, undefined, signal)
+    signal?.throwIfAborted()
+    // A read started on another PC before consume must not mint a new
+    // confirmation for an offer that was just withdrawn, even on timeout.
+    if (resetting.has(id) || creditEpoch.get(id)!==epoch) throw unavailable()
     if (view?.accountId !== id || view.error || view.freshness !== 'fresh' || !hex64(view.csrfToken) ||
         !Number.isSafeInteger(view.availableCount) || view.availableCount < 0 || !Number.isSafeInteger(view.fetchedAt) ||
         !Array.isArray(view.credits) || view.credits.length > 1000) throw unavailable()
@@ -231,16 +241,16 @@ export function createProviders(ctx, allowedProviders = []) {
       .slice(0, view.availableCount)
     if (tickets.size + available.length > 4096) throw unavailable()
     const credits = available.map(c => ({ expiresAt: c.expiresAt, confirmation: issue({
-      id, stage: 0, creditId: c.id, csrf: view.csrfToken, until: Math.min(Date.now() + 120000, c.expiresAt ? Date.parse(c.expiresAt) : Infinity),
+      id, channel, stage: 0, creditId: c.id, csrf: view.csrfToken, until: Math.min(Date.now() + 120000, c.expiresAt ? Date.parse(c.expiresAt) : Infinity),
     }) }))
     return { accountId, availableCount: view.availableCount, credits, fetchedAt: view.fetchedAt }
   }
-  async function reset(accountId, confirmation, signal) {
+  async function reset(accountId, confirmation, signal, channel) {
     const id = resetId(accountId)
     const { token, action } = confirmation ?? {}
     prune()
     const item = hex64(token) && tickets.get(token)
-    if (!item || resetting.has(id) || item.id !== id ||
+    if (!item || item.channel !== channel || resetting.has(id) || item.id !== id ||
         !(action === ['begin','advance','consume'][item.stage] || (action === 'cancel' && item.stage > 0))) throw unavailable()
     if (action === 'begin' && [...tickets.values()].some(t => t.id === id && t.stage > 0)) throw unavailable()
     tickets.delete(token)
@@ -249,6 +259,14 @@ export function createProviders(ctx, allowedProviders = []) {
       await verifySlot(id)
       signal?.throwIfAborted()
       if (item.until <= Date.now()) throw unavailable()
+      if (action === 'consume') {
+        creditEpoch.set(id, Symbol())
+        // A second picker may have listed the same credit. Even on an unknown
+        // outcome discard its old offer, not just this channel's final token.
+        for (const [other, ticket] of tickets) {
+          if (ticket.id === id && ticket.creditId === item.creditId) tickets.delete(other)
+        }
+      }
       const result = await local('resets', { action, accountId: id, ...(item.stage ? {nonce:item.nonce} : {creditId:item.creditId}) }, item.csrf)
       if (action === 'consume') {
         const valid = result?.accountId === id && result.creditId === item.creditId &&
@@ -268,7 +286,7 @@ export function createProviders(ctx, allowedProviders = []) {
     } finally { resetting.delete(id) }
   }
 
-  // One private, deterministic binding per slot. Persistent also isolates the
+  // One private, deterministic binding per client and slot. Persistent also isolates the
   // turn deadline per remote chat. Never use a peer-supplied session directly.
   // No DSH session is created. Multi-account holds a lease during generation.
   // Coalesce first use so concurrent calls cannot race two select operations.
@@ -283,9 +301,13 @@ export function createProviders(ctx, allowedProviders = []) {
     if (snapshot.sessionAccountId !== id || !present(snapshot)) throw unavailable()
     return sessionId
   }
-  function binding(id, remoteChat, select, signal) {
+  function binding(id, remoteChat, select, signal, peer) {
     if (remoteChat !== undefined && !hex64(remoteChat)) throw unavailable()
-    const key = remoteChat === undefined ? id : JSON.stringify([id, remoteChat])
+    if (peer !== undefined && !text(peer, 64)) throw unavailable()
+    // Preserve direct in-process IDs. A transport peer retains its binding
+    // across channel changes, without exposing its address to Multi-Account.
+    const key = peer !== undefined ? JSON.stringify(['client', peer, id, remoteChat ?? null])
+      : remoteChat === undefined ? id : JSON.stringify([id, remoteChat])
     const sessionId = 'tsnet_gateway_' + createHash('sha256').update(key).digest('hex')
     // A sessionless auxiliary request may verify an existing binding, never
     // initiate selection or join a concurrent first-use write.
@@ -349,7 +371,7 @@ export function createProviders(ctx, allowedProviders = []) {
         return result.flat()
       })
     },
-    async *stream(accountId, options) {
+    async *stream(accountId, options, peer) {
       const { model, signal, reasoningEffort, temperature, maxTokens, stop } = options
       const { id, provider } = await resolveRoute(accountId, model, signal)
       const call = await llm.prepareCall({ provider, model, reasoningEffort, temperature, maxTokens, stop }, signal)
@@ -361,7 +383,7 @@ export function createProviders(ctx, allowedProviders = []) {
       const {hasSession, ...request} = options
       // Older clients omit the marker on ordinary conversation turns.
       const select = hasSession === true || (hasSession === undefined && options.purpose === undefined)
-      const sessionId = provider === CHAT ? await binding(id, reasoningEffort === 'persistent' ? options.sessionId : undefined, select, signal) : undefined
+      const sessionId = provider === CHAT ? await binding(id, reasoningEffort === 'persistent' ? options.sessionId : undefined, select, signal, peer) : undefined
       signal?.throwIfAborted()
       const messages = options.messages.map(message => message.role === 'assistant' && message.source?.replayState !== undefined
         ? { ...message, source: { ...message.source, provider } } : message)

@@ -18,18 +18,36 @@ function availableProviders(llm) {
   }
 }
 
-function parseSettings({ enabled, peer, allowedProviders,searchEnabled=false,searchSlots=[] }) {
-  if (typeof enabled !== 'boolean') throw new Error('invalid')
-  if (peer !== '') {
-    if (typeof peer !== 'string' || !isIPv4(peer)) throw new Error('badPeer')
-    const [first, second] = peer.split('.').map(Number)
+// Retain the single-peer representation for existing profiles. For two or
+// more peers, an older gateway reading only `peer` cannot grant any access.
+function clientAddresses({peer,peers}) {
+  if (peers !== undefined) {
+    if ((peer !== '' && peer !== undefined) || !Array.isArray(peers)) throw new Error('badPeer')
+    return peers
+  }
+  return peer === '' ? [] : [peer]
+}
+
+function peerSettings(config) {
+  const peers = clientAddresses(config)
+  if (peers.length > 8 || new Set(peers).size !== peers.length) throw new Error('badPeer')
+  for (const address of peers) {
+    if (typeof address !== 'string' || !isIPv4(address)) throw new Error('badPeer')
+    const [first, second] = address.split('.').map(Number)
     if (first !== 100 || second < 64 || second > 127) throw new Error('badPeer')
   }
+  return peers.length > 1 ? {peer:'',peers:[...peers]} : {peer:peers[0] ?? ''}
+}
+
+function parseSettings(config) {
+  const { enabled, allowedProviders,searchEnabled=false,searchSlots=[] } = config
+  if (typeof enabled !== 'boolean') throw new Error('invalid')
+  const addresses = peerSettings(config)
   if (!Array.isArray(allowedProviders) || allowedProviders.length > 64 || !allowedProviders.every(validProvider)) {
     throw new Error('badProviders')
   }
   if (typeof searchEnabled!=='boolean'||!Array.isArray(searchSlots)||searchSlots.length>128 || !searchSlots.every(bindingId)) throw Error('invalid')
-  return { enabled, peer, allowedProviders: [...new Set(allowedProviders)].filter(id => id !== 'chatgpt-session'),
+  return { enabled, ...addresses, allowedProviders: [...new Set(allowedProviders)].filter(id => id !== 'chatgpt-session'),
     ...(searchEnabled && {searchEnabled,searchSlots:[...new Set(searchSlots)]}) }
 }
 
@@ -68,10 +86,17 @@ function diagnosticEvents(events, offload) {
   return rows
 }
 
-function snapshot(bridge) {
+function snapshot(bridge, peers) {
   if (!bridge) return { state: 'closed' }
-  const { state, ip, message, url, active, queued, limit, diagnostics, restarts, restartAt } = bridge.status()
+  const { state, ip, message, url, active, queued, limit, diagnostics, restarts, restartAt, clients } = bridge.status()
   const status = { state, ip, message, active, queued, limit, restarts, restartAt }
+  if (state==='connected' && Array.isArray(clients)) {
+    status.clients = []
+    for (const peer of peers) {
+      const current = clients.find(c=>c?.peer===peer && unsigned(c.active))
+      if (current) status.clients.push({peer,active:current.active})
+    }
+  }
   if (diagnostics) {
     const keys = ['failed', 'recovered', 'aborted', 'offloads']
     // Older bridges mixed cancellations and offloads into `failed`. The
@@ -90,6 +115,7 @@ const respond = (data, status = 200) => Response.json(data, { status, headers: {
 
 export function installSettings(ctx, config, start) {
   const settings = parseSettings({ enabled: false, peer: '', allowedProviders: [], ...config })
+  const peers = clientAddresses(settings)
   const nonce = randomUUID()
   const search=gatewaySearch(ctx,settings)
   let bridge, saving = false
@@ -103,24 +129,37 @@ export function installSettings(ctx, config, start) {
     path: '/api/dsh-llm-gateway', methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       if (request.method === 'GET') return respond({
-        settings, nonce, status: snapshot(bridge), availableProviders: availableProviders(ctx.llm),search:search.describe(),
+        settings, nonce, status: snapshot(bridge, peers), availableProviders: availableProviders(ctx.llm),search:search.describe(),
       })
       if (request.headers.get('x-dsh-gateway') !== nonce) return respond({ error: 'stale' }, 409)
       if (request.headers.get('content-type') !== 'application/json') return respond({ error: 'invalid' }, 415)
       let next
       try {
-        next = parseSettings(await request.json())
+        const body = await request.json()
+        next = parseSettings(body)
+        const addresses = clientAddresses(next)
+        const added = addresses.filter(ip => !peers.includes(ip))
+        if ((next.enabled || added.length) && addresses.includes(bridge?.status().ip)) throw Error('badPeer')
+        // Never extend a saved authorization by just replaying the old form
+        // with a larger address set. Confirmation fields are never persisted.
+        const confirmed = (list,expected) => Array.isArray(list) && list.length===expected.length && expected.every((v,i)=>list[i]===v)
+        if (added.length && (peers.length || addresses.length>1) && !confirmed(body.confirmPeers,added)) throw Error('confirmPeers')
         if (next.searchEnabled) {
+          if (added.length && !confirmed(body.confirmSearch,next.searchSlots)) throw Error('confirmSearch')
           const known=search.describe()
           if (!known.supported || !next.searchSlots.length || next.searchSlots.some(k=>!known.slots.some(s=>s.binding===k && s.ready))) {
-            // Stale authorization must never prevent stopping a live gateway.
-            if (!settings.enabled || (next.enabled && (!settings.peer || next.peer))) throw Error('invalid')
+            // Stale search grants cannot prevent stopping or revoking a device.
+            if (!settings.enabled || (next.enabled && (added.length || addresses.length>=peers.length))) throw Error('invalid')
             delete next.searchEnabled
             delete next.searchSlots
           }
         }
+        if (peers.length && !addresses.length) {
+          delete next.searchEnabled
+          delete next.searchSlots
+        }
       } catch (e) {
-        return respond({ error: ['badPeer', 'badProviders'].includes(e.message) ? e.message : 'invalid' }, 400)
+        return respond({ error: ['badPeer', 'badProviders', 'confirmPeers', 'confirmSearch'].includes(e.message) ? e.message : 'invalid' }, 400)
       }
       const entry = ctx.fiber.entry
       const editor = ctx.get('configEditor')
@@ -129,7 +168,7 @@ export function installSettings(ctx, config, start) {
       saving = true
       try {
         await editor.edit(entry, current => {
-          const {searchEnabled,searchSlots,...rest}=current
+          const {searchEnabled,searchSlots,peers,...rest}=current
           return {...rest,...next}
         })
         return respond({ ok: true })

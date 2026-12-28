@@ -31,18 +31,29 @@ childProcess.spawn=exe=>{
   const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
   proc.send=frame=>proc.stdout.write(JSON.stringify(frame)+'\n')
   proc.stdin.once('data',data=>{
-    const {mode,dir}=JSON.parse(data)
+    const {mode,dir,peers:allowlist,peer:address}=JSON.parse(data)
     assert.ok(dir.startsWith(process.env.DSH_PROFILE_DIR))
-    assert.ok(['gateway','remote'].includes(mode) && !peers.has(mode))
-    peers.set(mode,proc)
+    const key=mode==='remote' && peers.has(mode)?'second':mode
+    assert.ok(['gateway','remote'].includes(mode) && !peers.has(key))
+    peers.set(key,proc)
+    proc.allowlist=allowlist??[address]
     proc.stdin.on('data',line=>{
       frames.push(line.toString())
-      const peer=peers.get(mode==='remote'?'gateway':'remote')
-      queueMicrotask(()=>peer?.send(JSON.parse(line)))
+      const frame=JSON.parse(line)
+      const peer=mode==='remote'?peers.get('gateway'):peers.get(frame.channel==='gateway-right'?'second':'remote')
+      if (proc.channel) {
+        assert.equal(frame.channel,proc.channel)
+        frame.channel=proc.gatewayChannel
+      } else if (peer?.channel) {
+        assert.equal(frame.channel,peer.gatewayChannel)
+        frame.channel=peer.channel
+      }
+      queueMicrotask(()=>peer?.send(frame))
     })
     proc.stdin.once('end',()=>{
-      proc.stdout.end();proc.emit('exit',0);proc.emit('close',0);peers.delete(mode)
-      for (const other of peers.values()) other.send({event:'disconnected'})
+      proc.stdout.end();proc.emit('exit',0);proc.emit('close',0);peers.delete(key)
+      if (proc.gatewayChannel) peers.get('gateway')?.send({event:'disconnected',channel:proc.gatewayChannel})
+      else for (const other of peers.values()) other.send({event:'disconnected'})
     })
   })
   return proc
@@ -53,7 +64,7 @@ const {LlmRuntime,LlmAdapter}=await load('@deepseek-ai/dsh-llm')
 const {AgentRegistry}=await load('@deepseek-ai/dsh-agent')
 const provider='chatgpt-session',model='gpt-6.3-astra',remote='llm-remote'
 const slots=['A','B'].map(id=>({id,label:`Slot ${id}`,configured:true}))
-const webSettings={},searchCalls=[]
+const searchCalls=[]
 const searchSlots=slots.map(({id})=>({account:'chatgpt:'+id,generation:id.repeat(32),ready:true}))
 const grants=searchSlots.map(({account,generation})=>createHash('sha256').update(JSON.stringify([account,generation])).digest('hex'))
 const bindings=new Map(),calls=[]
@@ -97,7 +108,7 @@ async function local(req){
   if(url.pathname==='/api/chatgpt-catalog-report') return Response.json({models:[{id:model,visibility:'list',registration:'known',reasoningLevels:['high'],contextWindow:272000}]})
   throw Error('Unexpected API')
 }
-async function host(role){
+async function host(role,clients){
   const ctx=new Context(),routes=new Map()
   new LlmRuntime(ctx)
   ctx.provide('sessionProjections',{async register(definition){
@@ -119,6 +130,7 @@ async function host(role){
       return {account,generation,completed:true,sources:[{url:'https://example.org/'}]}
     }})
   } else {
+    const webSettings={}
     const {WebRuntime}=await load('@deepseek-ai/dsh-web')
     const web=new WebRuntime(ctx,{searchProvider:{get:()=>webSettings.searchProvider},fetchProvider:{get:()=>webSettings.fetchProvider}})
     web.registerFetchProvider({id:'http',available:()=>true,fetch:()=>assert.fail()})
@@ -129,6 +141,7 @@ async function host(role){
   }
   const plugin=await import(bundle(role))
   const fiber=await ctx.plugin(plugin,{enabled:true,peer:role==='gateway'?'100.64.0.2':'100.64.0.1',allowedProviders:[],
+    ...clients && {peer:'',peers:clients},
     ...role==='gateway' && {searchEnabled:true,searchSlots:grants}})
   await fiber.await()
   const path='/api/dsh-llm-'+role
@@ -335,3 +348,41 @@ try {
   assert.ok(!home.ctx.llm.listProviders().some(p=>p.id===remote))
 }
 console.log(`DSH LLM ${await version('dsh-llm')}, Cordis ${await version('cordis')}: both plugins, 2 synthetic slots, concurrent streams, reconnect, title, unload OK`)
+
+// One Gateway, two independent Remote contexts. Like tsnet, use a different
+// channel ID at each end: the helper envelope never crosses the network.
+const addresses=['100.64.0.2','100.64.0.3']
+bindings.clear();calls.length=0;frames.length=0
+const work=await host('gateway',addresses),left=await host('remote'),right=await host('remote')
+try {
+  const server=peers.get('gateway')
+  assert.deepEqual(server.allowlist,addresses)
+  server.send({event:'ready',ip:'100.64.0.1'})
+  for (const [i,key] of ['remote','second'].entries()) {
+    const p=peers.get(key)
+    p.channel='home-'+i;p.gatewayChannel=i?'gateway-right':'gateway-left'
+    server.send({event:'connected',peer:addresses[i],channel:p.gatewayChannel})
+    p.send({event:'connected',peer:'100.64.0.1',channel:p.channel})
+  }
+  await turn()
+  const connected=async()=> (await work.status()).status.clients.map(c=>c.peer)
+  assert.deepEqual(await connected(),addresses)
+  const [a,b]=await Promise.all([left.status('?accounts'),right.status('?accounts')])
+  const id=a.accounts[0].models[0].id
+  assert.equal(id,b.accounts[0].models[0].id)
+  const query=(host,text)=>Array.fromAsync(host.ctx.llm.stream({provider:remote,model:id,reasoningEffort:'high',
+    sessionId:'local-private-same',signal:AbortSignal.timeout(5000),messages:[{role:'user',content:[{type:'text',text}]}]}))
+  const responses=await Promise.all([query(left,'left'),query(right,'right')])
+  for(const answer of responses) assert.equal(answer.at(-1).reason.kind,'stop')
+  assert.deepEqual([...bindings.values()],['A','A'])
+  assert.deepEqual(calls.map(c=>c.question).sort(),['left','right'])
+  await left.fiber.dispose();await turn()
+  assert.deepEqual(await connected(),[addresses[1]])
+  assert.equal((await query(right,'remaining')).at(-1).reason.kind,'stop')
+  assert.equal(bindings.size,2)
+  assert.doesNotMatch(frames.join(''),/local-private-|tsnet_gateway_|100\.64\.0\.[23]/)
+  console.log('Gateway + two Remote hosts: shared slot, independent bindings and isolated disconnect OK')
+} finally {
+  await left.fiber.dispose();await right.fiber.dispose();await work.fiber.dispose();await turn()
+  assert.equal(peers.size,0)
+}

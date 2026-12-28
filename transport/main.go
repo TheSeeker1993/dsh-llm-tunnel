@@ -1,4 +1,4 @@
-// A single authenticated tailnet stream; no host TCP listener or host TCP dial.
+// One authenticated tailnet stream per approved IPv4; no host TCP listener or dial.
 package main
 
 import (
@@ -15,8 +15,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -26,28 +28,49 @@ import (
 
 const port = 18765
 const limit = 16 << 20
+const maxPeers = 8
+const maxQueuedFrames = 1024
+const maxQueuedBytes = 32 << 20
 
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
 
 type config struct {
-	Mode string  `json:"mode"`
-	Dir  string  `json:"dir"`
-	Peer *string `json:"peer"`
+	Mode  string          `json:"mode"`
+	Dir   string          `json:"dir"`
+	Peer  *string         `json:"peer"`
+	Peers json.RawMessage `json:"peers,omitempty"`
 }
 
-func parse(b []byte) (config, netip.Addr, bool) {
+func parse(b []byte) (config, []netip.Addr, bool) {
 	var c config
-	var peer netip.Addr
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if !utf8.Valid(b) || !json.Valid(b) || dec.Decode(&c) != nil || (c.Mode != "remote" && c.Mode != "gateway") || !filepath.IsAbs(c.Dir) || c.Peer == nil {
-		return c, peer, false
+		return c, nil, false
 	}
-	if *c.Peer == "" {
-		return c, peer, true
+	// An empty legacy peer means enrollment only. Never merge an old address
+	// with a new list or silently skip a malformed entry in the allowlist.
+	var values []string
+	if c.Peers != nil {
+		if c.Mode != "gateway" || *c.Peer != "" || json.Unmarshal(c.Peers, &values) != nil || len(values) < 2 || len(values) > maxPeers {
+			return c, nil, false
+		}
+	} else if *c.Peer != "" {
+		values = []string{*c.Peer}
 	}
-	peer, _ = netip.ParseAddr(*c.Peer)
-	return c, peer, tailnet.Contains(peer)
+	var peers []netip.Addr
+	for _, value := range values {
+		addr, err := netip.ParseAddr(value)
+		if err != nil || !tailnet.Contains(addr) || slices.Contains(peers, addr) {
+			return c, nil, false
+		}
+		peers = append(peers, addr)
+	}
+	return c, peers, true
+}
+
+func validLocal(ip netip.Addr, peers []netip.Addr) bool {
+	return tailnet.Contains(ip) && !slices.Contains(peers, ip)
 }
 
 func lines(r io.Reader) *bufio.Scanner {
@@ -75,21 +98,23 @@ func lines(r io.Reader) *bufio.Scanner {
 
 type stream struct {
 	net.Conn
-	id   string
-	send chan []byte
-	done chan struct{}
+	id     string
+	peer   netip.Addr
+	send   chan []byte
+	done   chan struct{}
+	queued atomic.Int64
 }
 type bridge struct {
 	mu     sync.Mutex
-	active *stream
+	active map[string]*stream
 	out    io.Writer
 	cancel context.CancelFunc
 }
 
 func (b *bridge) emit(event string, fields ...string) {
 	m := map[string]string{"event": event}
-	if len(fields) == 2 {
-		m[fields[0]] = fields[1]
+	for i := 0; i+1 < len(fields); i += 2 {
+		m[fields[i]] = fields[i+1]
 	}
 	line, _ := json.Marshal(m)
 	b.write(line)
@@ -132,11 +157,27 @@ func (b *bridge) input(ctx context.Context, s *bufio.Scanner) {
 			break
 		}
 		b.mu.Lock()
-		cur := b.active
+		cur := b.active[msg.Channel]
 		b.mu.Unlock()
-		if cur == nil || cur.id != msg.Channel {
+		if cur == nil {
 			continue
 		}
+		if cap(cur.send) > 0 {
+			// Waiting for one congested client here would stall the shared
+			// stdin pipe for everyone. Never drop a chunk and continue a
+			// corrupted response: end only that stream on either queue limit.
+			if cur.queued.Add(int64(len(msg.Data))) <= maxQueuedBytes {
+				select {
+				case cur.send <- msg.Data:
+					continue
+				default:
+				}
+			}
+			cur.queued.Add(-int64(len(msg.Data)))
+			cur.Close()
+			continue
+		}
+		// One client: retain the original backpressure for large uploads.
 		select {
 		case cur.send <- msg.Data:
 		case <-cur.done:
@@ -171,40 +212,69 @@ func (ch *stream) writer(ctx context.Context) {
 		if _, err := ch.Write(append(payload, '\n')); err != nil {
 			return
 		}
+		if cap(ch.send) > 0 {
+			ch.queued.Add(-int64(len(payload)))
+		}
 	}
 }
 
-// claim takes ownership of conn. A second connection can never replace a live stream.
-func (b *bridge) claim(ctx context.Context, conn net.Conn, peer netip.Addr) *stream {
+// The tsnet socket, never the incoming JSON, identifies the peer. Neither
+// another port from the same IP nor a second connection can replace a live one.
+func (b *bridge) claim(ctx context.Context, conn net.Conn, peers ...netip.Addr) *stream {
 	remote := conn.RemoteAddr()
 	if remote == nil {
 		conn.Close()
 		return nil
 	}
 	addr, err := netip.ParseAddrPort(remote.String())
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if err != nil || addr.Addr().Unmap() != peer || b.active != nil || ctx.Err() != nil {
+	peer := addr.Addr().Unmap()
+	if err != nil || !peer.Is4() || !slices.Contains(peers, peer) {
 		conn.Close()
 		return nil
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ctx.Err() != nil || len(b.active) >= maxPeers {
+		conn.Close()
+		return nil
+	}
+	for _, other := range b.active {
+		if other.peer == peer {
+			conn.Close()
+			return nil
+		}
+	}
 	var token [16]byte
 	rand.Read(token[:])
-	ch := &stream{conn, hex.EncodeToString(token[:]), make(chan []byte), make(chan struct{})}
-	b.active = ch
-	b.emit("connected", "channel", ch.id)
+	id := hex.EncodeToString(token[:])
+	if b.active[id] != nil {
+		conn.Close()
+		return nil
+	}
+	if b.active == nil {
+		b.active = make(map[string]*stream)
+	}
+	capacity := 0
+	if len(peers) > 1 {
+		capacity = maxQueuedFrames
+	}
+	ch := &stream{Conn: conn, id: id, peer: peer, send: make(chan []byte, capacity), done: make(chan struct{})}
+	b.active[id] = ch
+	b.emit("connected", "channel", id, "peer", peer.String())
 	go ch.writer(ctx)
-	go b.receive(ch)
+	go b.receive(ctx, ch)
 	return ch
 }
 
-func (b *bridge) receive(ch *stream) {
+func (b *bridge) receive(ctx context.Context, ch *stream) {
+	stop := context.AfterFunc(ctx, func() { ch.Close() })
 	defer func() {
+		stop()
 		ch.Close()
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		b.active = nil
-		b.emit("disconnected")
+		delete(b.active, ch.id)
+		b.emit("disconnected", "channel", ch.id)
 		close(ch.done)
 	}()
 	prefix := []byte(`{"channel":"` + ch.id + `","data":`)
@@ -214,7 +284,9 @@ func (b *bridge) receive(ch *stream) {
 			continue
 		} // keepalive
 		raw := bytes.TrimSpace(s.Bytes())
-		if !object(raw) || len(raw)+len(prefix)+1 > limit {
+		// JSON permits raw CR between tokens, but the shared Node readline
+		// stream treats it as a new record. Reject it on this socket only.
+		if bytes.IndexByte(raw, '\r') >= 0 || !object(raw) || len(raw)+len(prefix)+1 > limit {
 			return
 		}
 		// Only a validated JSON object can enter data. Never relay an event verbatim.
@@ -225,20 +297,20 @@ func (b *bridge) receive(ch *stream) {
 	}
 }
 
-func run(ctx context.Context, b *bridge, c config, peer netip.Addr) string {
+func run(ctx context.Context, b *bridge, c config, peers []netip.Addr) string {
 	srv := &tsnet.Server{Dir: c.Dir, Hostname: "dsh-llm-" + c.Mode, UserLogf: b.login, Logf: func(string, ...any) {}}
 	defer srv.Close()
 	if _, err := srv.Up(ctx); err != nil {
 		return "Tailscale startup failed"
 	}
 	ip, _ := srv.TailscaleIPs()
-	if !tailnet.Contains(ip) || ip == peer {
+	if !validLocal(ip, peers) {
 		return "Invalid local or peer IP"
 	}
 	b.mu.Lock()
 	b.emit("ready", "ip", ip.String())
 	b.mu.Unlock()
-	if !peer.IsValid() {
+	if len(peers) == 0 {
 		<-ctx.Done()
 		return ""
 	}
@@ -255,7 +327,7 @@ func run(ctx context.Context, b *bridge, c config, peer netip.Addr) string {
 			if err != nil {
 				return "Tailnet accept failed"
 			}
-			b.claim(ctx, conn, peer)
+			b.claim(ctx, conn, peers...)
 		}
 	}
 	// Server.Dial can fall back to the OS for an unknown peer. Use only tsnet's
@@ -264,6 +336,7 @@ func run(ctx context.Context, b *bridge, c config, peer netip.Addr) string {
 	if !ok {
 		return "Tailnet stack unavailable"
 	}
+	peer := peers[0]
 	dst := netip.AddrPortFrom(peer, port)
 	for ctx.Err() == nil {
 		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -299,13 +372,13 @@ func main() {
 		}
 		return
 	}
-	c, peer, ok := parse(s.Bytes())
+	c, peers, ok := parse(s.Bytes())
 	if !ok {
 		b.emit("error", "message", "Invalid configuration")
 		return
 	}
 	go b.input(ctx, s)
-	if msg := run(ctx, b, c, peer); msg != "" && ctx.Err() == nil {
+	if msg := run(ctx, b, c, peers); msg != "" && ctx.Err() == nil {
 		b.mu.Lock()
 		b.emit("error", "message", msg)
 		b.mu.Unlock()

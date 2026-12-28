@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "LLM · Gateway",
-    "description": "Share ChatGPT Multi-account and selected providers with one home client via Tailscale. Enable the gateway in Settings and enter the client's Tailscale IPv4. An empty address allows registration only."
+    "description": "Share ChatGPT Multi-Account and selected providers with up to eight trusted Tailscale clients. Enter one IPv4 address per line. An empty list allows registration only."
   }
 }

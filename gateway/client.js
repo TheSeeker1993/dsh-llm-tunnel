@@ -6,11 +6,14 @@ window.__ModuleLoader__.load({
     const ru = {
       binding:'Привязка слота',adapter:'Поисковый адаптер',proof:'Подтверждение поиска',
       searchTitle:'Поиск ChatGPT через туннель',searchOff:'Поиск по слоту недоступен. Проверьте, включён ли ChatGPT Multi-Account 0.5.20 или новее с chatgptSlotSearch v1.',
-      searchHint:'Укажите адрес клиента, отметьте проверенные слоты и включите поиск. Он расходует квоту ChatGPT. После смены адреса или привязки подтвердите слоты заново.',searchCount:'Источников',
+      searchHint:'Отметьте слоты и включите поиск. Он расходует квоту ChatGPT. Разрешение действует для всех клиентов. При добавлении адреса подтвердите список слотов, при смене подписки выберите слот заново.',searchCount:'Источников',
       title: 'LLM · Шлюз', enabled: 'Включить шлюз Tailscale',
-      consent: 'Включайте только с разрешения владельца сети. Домашний клиент сможет отправлять запросы от имени ваших аккаунтов и расходовать их лимиты.',
-      ip: 'IPv4 шлюза для домашнего клиента', peer: 'IPv4 домашнего клиента в Tailscale',
-      hint: 'Оставьте поле пустым для регистрации без доступа к моделям. Затем сверьте адрес с настройками «LLM · Клиент» и сохраните его здесь.',
+      consent: 'Только с разрешения владельца сети. У всех клиентов одинаковый доступ к моделям, квотам и ручным сбросам аккаунтов. Добавляйте только доверенные устройства.',
+      ip: 'IPv4 шлюза для всех клиентов', peer: 'Разрешённые клиенты · IPv4 Tailscale',
+      hint: 'До 8 адресов, каждый с новой строки. Сверьте их с «LLM · Клиент» на каждом ПК. Удалите строку для отзыва доступа или оставьте поле пустым для регистрации без доступа. Сохранение перезапускает шлюз.',
+      clients:'Подключено клиентов', stop:'Остановить без сохранения правок',
+      confirmPeers:'Подтвердите доступ новых устройств к моделям, общим квотам и ручным сбросам аккаунтов:',
+      confirmSearch:'Разрешить поиск ChatGPT всем клиентам через следующие слоты:',
       providers: 'Дополнительные ID провайдеров через запятую',
       available: 'Выберите провайдеров из DSH или введите ID вручную',
       unavailable: 'Не удалось получить список провайдеров. Можно ввести ID вручную.',
@@ -36,7 +39,7 @@ window.__ModuleLoader__.load({
       closed: 'Шлюз остановлен', disabled: 'Шлюз выключен', error: 'Ошибка шлюза',
       save: 'Сохранить', saved: 'Сохранено', saving: 'Сохранение…',
       stale: 'Настройки изменились. Проверьте текущие значения.', busy: 'Дождитесь сохранения.',
-      invalid: 'Проверьте значения полей.', badPeer: 'Укажите один IPv4 из диапазона 100.64.0.0–100.127.255.255 или оставьте поле пустым.',
+      invalid: 'Проверьте значения полей.', badPeer: 'Допускается до 8 разных IPv4 из диапазона 100.64.0.0–100.127.255.255, кроме адреса шлюза. Укажите по одному на строку.',
       badProviders: 'Проверьте ID провайдеров. Маски, openai-codex и llm-remote не разрешены.',
       noEditor: 'Редактор настроек недоступен в этом профиле.', saveFailed: 'Сохранение не подтверждено. Проверьте настройки.',
       offline: 'Нет ответа от DSH. Повторяем подключение…',
@@ -44,11 +47,14 @@ window.__ModuleLoader__.load({
     const en = {
       binding:'Slot binding',adapter:'Search adapter',proof:'Search evidence',
       searchTitle:'ChatGPT search via tunnel',searchOff:'Slot search unavailable. Check that ChatGPT Multi-Account 0.5.20 or newer with chatgptSlotSearch v1 is enabled.',
-      searchHint:'Enter the client IP, select verified slots, then enable search. Uses ChatGPT quota. Approve slots again after changing the IP or binding.',searchCount:'Sources',
+      searchHint:'Select verified slots, then enable search. Uses ChatGPT quota. All clients share these grants. Confirm them when adding a client and select a slot again after a subscription change.',searchCount:'Sources',
       title: 'LLM · Gateway', enabled: 'Enable Tailscale gateway',
-      consent: 'Only enable with permission from the network owner. The home client can make requests using your accounts and consume their quotas.',
-      ip: 'Gateway IPv4 for the home client', peer: 'Home client Tailscale IPv4',
-      hint: 'Leave blank to register without sharing models. Then check the address in LLM · Client and save it here.',
+      consent: 'Only enable with permission from the network owner. All clients share access to the same models, quotas and manual resets. Add trusted devices only.',
+      ip: 'Gateway IPv4 for all clients', peer: 'Allowed clients · Tailscale IPv4',
+      hint: 'Up to 8 addresses, one per line. Check LLM · Client on each device. Delete a line to revoke access or leave blank for registration only. Saving restarts the gateway.',
+      clients:'Clients connected', stop:'Stop without saving edits',
+      confirmPeers:'Grant these devices access to models, shared quotas and manual resets?',
+      confirmSearch:'Allow all clients to use ChatGPT search through these slots?',
       providers: 'Additional provider IDs, comma-separated',
       available: 'Select providers from DSH or enter IDs manually',
       unavailable: 'Provider list unavailable. You can still enter IDs manually.',
@@ -74,7 +80,7 @@ window.__ModuleLoader__.load({
       closed: 'Gateway stopped', disabled: 'Gateway disabled', error: 'Gateway error',
       save: 'Save', saved: 'Saved', saving: 'Saving…',
       stale: 'Settings changed. Review the current values.', busy: 'A save is in progress.',
-      invalid: 'Check the settings.', badPeer: 'Enter a single IPv4 in 100.64.0.0–100.127.255.255 or leave blank.',
+      invalid: 'Check the settings.', badPeer: 'Use up to 8 distinct IPv4 addresses in 100.64.0.0–100.127.255.255, excluding the gateway. One per line.',
       badProviders: 'Check provider IDs. Wildcards, openai-codex and llm-remote are not allowed.',
       noEditor: 'The configuration editor is unavailable in this profile.', saveFailed: 'Save not confirmed. Check the settings.',
       offline: 'No response from DSH. Retrying…',
@@ -134,12 +140,38 @@ window.__ModuleLoader__.load({
       return { available, allowed, payload: {searchEnabled:active, searchSlots:active ? allowed : []} }
     }
 
-    function Editor({ settings, available, search,save, busy, t, clear }) {
+    const addresses = settings => settings.peers ?? (settings.peer ? [settings.peer] : [])
+    function parseAddresses(text, localIp) {
+      const peers=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
+      if (peers.length>8 || new Set(peers).size!==peers.length || peers.includes(localIp)) return null
+      for (const address of peers) {
+        const parts=address.split('.')
+        if (parts.length!==4 || parts[0]!=='100' || parts[1]<64 || parts[1]>127 ||
+            parts.some(n=>!/^(0|[1-9]\d{0,2})$/.test(n) || Number(n)>255)) return null
+      }
+      return peers
+    }
+    function confirmedSettings(settings, peers, fields, t) {
+      const current=addresses(settings), added=peers.filter(ip=>!current.includes(ip))
+      const result={...fields,...(peers.length>1 ? {peer:'',peers} : {peer:peers[0]??''})}
+      if (!added.length) return result
+      if (!window.confirm(`${t('confirmPeers')}\n\n${added.join('\n')}`)) return null
+      result.confirmPeers=added
+      if (fields.searchEnabled) {
+        const slots=fields.searchSlots.map(id=>'#'+id.slice(0,8)).join(', ')
+        if (!window.confirm(`${t('confirmSearch')}\n\n${slots}`)) return null
+        result.confirmSearch=fields.searchSlots
+      }
+      return result
+    }
+
+    function Editor({ settings, available, search,save, busy, t, clear, localIp }) {
       const [enabled, setEnabled] = useState(settings.enabled)
       const [searchEnabled,setSearchEnabled]=useState(!!settings.searchEnabled)
       const [searchSlots,setSearchSlots]=useState(settings.searchSlots??[])
-      const [peer, setPeer] = useState(settings.peer)
-      const grant = searchGrant(peer, search, searchSlots, searchEnabled)
+      const [peer, setPeer] = useState(addresses(settings).join('\n'))
+      const peers=parseAddresses(peer,localIp)
+      const grant = searchGrant(peers ? peer : '', search, searchSlots, searchEnabled)
       function selectSlot(binding, checked) {
         const next = checked ? [...grant.allowed, binding] : grant.allowed.filter(k => k !== binding)
         setSearchSlots(next)
@@ -161,15 +193,17 @@ window.__ModuleLoader__.load({
       return h('form', { style: { ...stack, gap: 20 }, autoComplete: 'off', onChange: clear,
         onSubmit(e) {
           e.preventDefault()
-          if (!busy) save({ enabled, peer: peer.trim(), allowedProviders: [...selected], ...grant.payload })
+          if (busy || !peers) return
+          const next=confirmedSettings(settings,peers,{enabled,allowedProviders:[...selected],...grant.payload},t)
+          if (next) save(next)
         } },
       h('div', { style: stack }, h('label', null,
         h('input', { type: 'checkbox', checked: enabled, disabled: busy, onChange: e => setEnabled(e.target.checked) }), ' ', t('enabled')),
       h('span', { style: secondary }, t('consent'))),
-      field('peer', 'hint', peer, value => {
-        if (value.trim() !== peer.trim()) { setSearchEnabled(false); setSearchSlots([]) }
-        setPeer(value)
-      }),
+      h('label', {style:stack},t('peer'),
+        h('textarea',{style:{...control,resize:'vertical',fontVariantNumeric:'tabular-nums'},value:peer,rows:Math.min(8,Math.max(3,peer.split('\n').length+1)),
+          autoComplete:'off',spellCheck:false,disabled:busy,'aria-invalid':!peers,onChange:e=>setPeer(e.target.value)}),
+        peers ? h('span',{style:secondary},t('hint')) : h('span',{role:'alert',style:errorStyle},t('badPeer'))),
       h('div', { style: stack },
         available == null && h('span', { style: secondary }, t('unavailable')),
         available?.length > 0 && h('div', { style: stack }, t('available'),
@@ -184,7 +218,9 @@ window.__ModuleLoader__.load({
         search.supported && search.slots.map(({binding,ready})=>h('label',{key:binding},
           h('input',{type:'checkbox',checked:grant.allowed.includes(binding),disabled:busy||!grant.available||!ready,onChange:e=>selectSlot(binding,e.target.checked)}),' #',binding.slice(0,8))),
         search.last && h('span',{role:'status',style:secondary},`${t(search.last.stage)} · ${search.last.code} · #${search.last.slot??'—'} · ${search.last.ms} ms · ${t('searchCount')}: ${search.last.count}`)),
-      h('button', { type: 'submit', disabled: busy, style: { ...control, justifySelf: 'start', cursor: busy ? 'wait' : 'pointer' } }, t(busy ? 'saving' : 'save')))
+      h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
+        h('button', { type: 'submit', disabled: busy || !peers, style: { ...control, cursor: busy ? 'wait' : 'pointer' } }, t(busy ? 'saving' : 'save')),
+        settings.enabled && h('button',{type:'button',disabled:busy,style:control,onClick:()=>save({...settings,enabled:false})},t('stop'))))
     }
 
     return {
@@ -192,7 +228,11 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(id, 'ru', ru))
         ctx.effect(() => ctx.locale.register(id, 'en', en))
-        ctx.effect(()=>ctx.locale.register(id,'zh',{...en,title:'LLM · 网关',save:'保存',saved:'已保存',saving:'保存中…',binding:'账号绑定',adapter:'搜索适配器',proof:'搜索确认',searchTitle:'通过隧道使用 ChatGPT 搜索',searchOff:'按账号搜索不可用。请检查是否已启用支持 chatgptSlotSearch v1 的 ChatGPT Multi-Account 0.5.20 或更高版本。',searchHint:'输入客户端 IP，勾选已核实的账号后启用搜索。搜索将消耗 ChatGPT 配额，更换 IP 或绑定后需再次确认。',searchCount:'来源'}))
+        ctx.effect(()=>ctx.locale.register(id,'zh',{...en,title:'LLM · 网关',save:'保存',saved:'已保存',saving:'保存中…',binding:'账号绑定',adapter:'搜索适配器',proof:'搜索确认',searchTitle:'通过隧道使用 ChatGPT 搜索',searchOff:'按账号搜索不可用。请检查是否已启用支持 chatgptSlotSearch v1 的 ChatGPT Multi-Account 0.5.20 或更高版本。',searchHint:'所有客户端共享搜索权限和额度。新增客户端后请确认授权，更换订阅后请重新选择账号。',searchCount:'来源',
+          peer:'允许的客户端 · Tailscale IPv4',ip:'所有客户端使用的网关 IPv4',clients:'已连接客户端',stop:'停止网关并放弃修改',
+          consent:'仅添加可信设备。所有客户端共享模型、配额和手动重置权限。',hint:'每行一个地址，最多 8 个。删除一行撤销权限，留空仅注册。保存时会重启网关。',
+          badPeer:'请填写最多 8 个不同的 IPv4 地址（100.64.0.0–100.127.255.255），每行一个，不要填入网关本身的地址。',
+          confirmPeers:'允许以下新设备使用模型、共享配额和手动重置功能？',confirmSearch:'允许所有客户端使用下列账号进行 ChatGPT 搜索？'}))
         const t = ctx.locale.bind(id)
         function Page() {
           useSyncExternalStore(fn => ctx.locale.subscribe(fn), () => ctx.locale.getSnapshot())
@@ -233,6 +273,8 @@ window.__ModuleLoader__.load({
           }
           const status = data?.status, stats=status?.diagnostics
           const state = offline ? 'offline' : !data ? 'loading' : data.settings.enabled ? status.state : 'disabled'
+          const peers=data ? addresses(data.settings) : []
+          const clients=state==='connected' ? status.clients??[] : []
           return h('section', { style: { ...stack, gap: 20, fontSize: 14, lineHeight: 1.5, overflowWrap: 'anywhere' } },
             h('div', { role: 'status', style: { ...stack, background: 'var(--dsw-alias-bg-layer-1)', padding: 16,
               border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 12 } },
@@ -245,11 +287,17 @@ window.__ModuleLoader__.load({
                 h('strong', { style: { color: 'var(--dsw-alias-label-primary)' } }, status.active), ' · ', t('capacity'), ': ', status.limit),
             (state === 'starting' || state === 'loading' || state==='restarting') && h('progress', { 'aria-label': t(state) }),
             !offline && status?.ip && h('div', null, t('ip'), ': ', h('code', { style: { userSelect: 'all' } }, status.ip)),
+            !offline && peers.length>0 && h('div',{style:{...stack,...secondary,gap:3}},
+              `${t('clients')}: ${clients.length} / ${peers.length}`,
+              peers.map(peer=>{
+                const current=clients.find(c=>c.peer===peer)
+                return h('div',{key:peer},h('code',{style:{userSelect:'all'}},peer),' · ',current ? `${t('connected')} · ${t('running')}: ${current.active}` : t('disconnected'))
+              })),
             state === 'login' && status.url && h('a', { href: status.url, target: '_blank', rel: 'noopener noreferrer',
               style: { color: 'var(--dsw-alias-brand-primary)' } }, t('signIn')),
             !offline && state!=='restarting' && status?.message && h('span', { style: secondary }, status.message)),
             !offline && stats && h(Diagnostics, { stats, t }),
-            data && h(Editor, { key: data.nonce, t, settings: data.settings, available:data.availableProviders,search:data.search,busy, save, clear: () => setNotice('') }),
+            data && h(Editor, { key: data.nonce, t, settings: data.settings, available:data.availableProviders,search:data.search,busy, save, localIp:status.ip,clear: () => setNotice('') }),
             busy && h('progress', { 'aria-label': t('saving') }),
             notice && h('div', { role: 'status', style: notice === 'saved' ? secondary : errorStyle }, t(notice)))
         }

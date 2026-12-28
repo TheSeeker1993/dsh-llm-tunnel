@@ -1,1 +1,1 @@
-{"meta":{"title":"LLM · 网关","description":"通过 Tailscale 与一个家庭客户端共享 ChatGPT Multi-Account 和选定的模型。按账号搜索需要兼容的适配器，默认关闭。"}}
+{"meta":{"title":"LLM · 网关","description":"通过 Tailscale 与最多 8 个可信客户端共享 ChatGPT Multi-Account 和选定的模型。每行输入一个 IPv4 地址。留空时仅允许注册。"}}

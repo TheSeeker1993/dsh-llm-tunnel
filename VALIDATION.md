@@ -1,4 +1,4 @@
-# Проверка LLM Tunnel 1.10.2
+# Проверка LLM Tunnel 1.11.0
 
 ## Воспроизведение
 
@@ -23,11 +23,14 @@ foreach ($test in 'shared/compatibility.cjs','shared/runtime-smoke.mjs','shared/
 }
 & $env:DSH_NODE_EXECUTABLE shared/multi-account-smoke.mjs $env:LLM_TUNNEL_MA_DIR | Out-String
 if ($LASTEXITCODE) { throw 'Multi-Account' }
-& $env:DSH_NODE_EXECUTABLE .tools/ma0522/scripts/smoke-slot-search.mjs gateway/search.js 1.10.2 | Out-String
+& $env:DSH_NODE_EXECUTABLE .tools/ma0522/scripts/smoke-slot-search.mjs gateway/search.js 1.11.0 | Out-String
 if ($LASTEXITCODE) { throw 'Slot search' }
 ```
 
 ## Покрытие и границы
+
+- Сценарий 1.11.0 в `shared/runtime-smoke.mjs`: один Gateway и два независимых Remote, одновременные обращения к одному слоту с одинаковым локальным ID чата, раздельные служебные привязки, продолжение после выключения первого Remote. Для прогона со старыми клиентами передайте вторым аргументом каталог с распакованными `dsh-llm-gateway` 1.11.0 и `dsh-llm-remote` 1.10.2.
+- `shared/multipeer.test.mjs`: коллизии идентификаторов, отмена, переподключение, разделение частей вложений и replay, общий лимит, обработка очереди, поиск и подтверждения. `transport/main_test.go`: восемь независимых соединений `net.Pipe` с тестовыми адресами, запрет неизвестного и повторного IP, некорректный кадр и перегрузка одного клиента, плюс локальный TCP. Для проверки на физических ПК отдельно сверить два адреса и индикатор 2/2; после отключения одного ПК второй должен видеть каталог без перезапуска.
 
 - `shared/storage-smoke.mjs` открывает реальные StorageDomain и StorageJson в изолированных каталогах и отдельных процессах. Для проверки перехода укажите третьим аргументом папку распакованного Remote 1.10.1: `node shared/storage-smoke.mjs .tools/stand/0.4.0-rc.1/node_modules remote dist/github-1.10.1/dsh-llm-remote`. Проверены запись, холодный старт, повторное подключение, отказ записи, отзыв, повреждение и восстановление незавершённой настройки. Физическая перезагрузка компьютера не моделируется.
 - В `shared/runtime-smoke.mjs` тестовая кнопка проверяется начиная с API подтверждения, через штатные ToolsService, NativeToolRegistry и WebRuntime по обоим JS-мостам до имитации `chatgptSlotSearch` и обратно. Смена слота, занятость агента, неверный nonce, отмена подтверждения и повторное использование билета не приводят к поиску. Проверки клиентских действий и подтверждения выполняются отдельно в `shared/client.test.mjs`.
@@ -39,6 +42,8 @@ if ($LASTEXITCODE) { throw 'Slot search' }
 - Отдельный стенд Multi-Account: фиктивные учётные записи, обновление, квоты, параллельные чаты, запрет конкурирующих изменений, сохранение привязок, повторный вход и удаление. Для поиска отдельно проверены `web_search` и `chatgptSlotSearch` с имитацией SSE. Никаких реальных поисковых, модельных или платёжных запросов. Полная цепочка с реальными подписками, включая поиск из команды и подтверждение расходов смешанной команды, остаётся ручной.
 
 ## Сверка API и протокол
+
+Многоклиентский режим не меняет сетевой формат RPC. Внутренний обмен JS ↔ Go: поле `peer` для 0/1 адреса, либо `peer: ''` и массив `peers` из 2–8 адресов у шлюза. `connected` содержит проверенный `peer` и локальный `channel`, `disconnected` — `channel`. Адрес для проверки берётся из сокета tsnet, а не из тела запроса. Для каждого соединения изолированы активные RPC и части загрузок; последние 4096 идентификаторов генерации и сброса запоминаются отдельно по клиенту до перезапуска помощника. Для нескольких клиентов очередь записи на одно соединение ограничена 1024 кадрами и 32 МиБ.
 
 Использованы [официальный релиз](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1) и [руководства из этого тега](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-rc.1/docs/upgrade-guide): `agent-request-finish-event`, `cordis-associate-colon`, `cordis-event-options`, `subagent-fork-step`, `team-menu-default`, `auxiliary-models`, `compaction-pressure-trigger`, `pi-ai-1-11-model-catalog`. Проверены исходники регистраторов, адаптеров и инструментов. Не переносились неиспользуемые API запуска, `agentCarrier`, `parentAgentOptionsForDelegation`, чтение структурированного результата, таймер Cordis, конфигурация пресетов, персистентность DSH и сторонние пакеты: Tunnel их не реализует. Штатный runtime сам создаёт, возобновляет и завершает агентов. Порог сжатия и расчёт запаса ответа не переопределены.
 

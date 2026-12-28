@@ -100,6 +100,40 @@ test('concurrent calls isolate slots, ignore injected routes and preserve replay
   assert.equal(f.bindings.has('original'), false)
 })
 
+test('one slot on two clients gets isolated stable sessions, including identical Persistent chat IDs', async () => {
+  const f=fixture(), clients=['100.64.1.1','100.64.1.2'], sessionId='f'.repeat(64)
+  const send=(peer,tag,extra={},source=f)=>collect(source.stream('chatgpt:a',{...options,sessionId,system:tag,...extra},peer))
+  const id=tag=>f.calls.find(c=>c.system===tag).sessionId
+  const persistent={reasoningEffort:'persistent'}
+  await Promise.all([send(clients[0],'A'),send(clients[1],'B'),send(clients[0],'A2'),
+    send(clients[0],'PA',persistent),send(clients[1],'PB',persistent),send(clients[1],'PB2',persistent)])
+  assert.equal(f.writes.length,4)
+  assert.equal(new Set(['A','B','PA','PB'].map(id)).size,4)
+  assert.equal(id('A'),id('A2'));assert.equal(id('PB'),id('PB2'))
+  const reloaded=createProviders(f)
+  await send(clients[0],'resumed',persistent,reloaded)
+  await send(clients[1],'resumed2',{},reloaded)
+  assert.equal(id('resumed'),id('PA'));assert.equal(id('resumed2'),id('B'))
+  assert.equal(f.writes.length,4)
+  assert.doesNotMatch(JSON.stringify([f.calls,f.writes]),/100\.64\.1\.|f{64}/)
+  f.bindings.set(id('A'),'b')
+  await assert.rejects(send(clients[0],'conflict'),{code:'REMOTE_ROUTE'})
+  await send(clients[1],'still B');assert.equal(id('still B'),id('B'))
+})
+
+test('a sessionless task cannot use another client or legacy slot binding', async () => {
+  const f=fixture(), first='100.64.1.1', second='100.64.1.2'
+  const send=(peer,hasSession)=>collect(f.stream('chatgpt:a',{...options,hasSession,purpose:hasSession?undefined:'translation'},peer))
+  await send(undefined,true);await send(first,true)
+  assert.notEqual(f.calls[0].sessionId,f.calls[1].sessionId)
+  await assert.rejects(send(second,false),{code:'REMOTE_ROUTE'})
+  await send(first,false);assert.equal(f.calls[2].sessionId,f.calls[1].sessionId)
+  assert.equal(f.writes.length,2)
+  await send(second,true);await send(second,false)
+  assert.equal(f.calls[3].sessionId,f.calls[4].sessionId)
+  assert.equal(f.writes.length,3)
+})
+
 test('rechecks slot and route on every call; never falls back or overwrites a conflicting binding', async () => {
   const f = fixture()
   await collect(f.stream('chatgpt:a', options))
@@ -249,6 +283,7 @@ function resetFixture() {
   const f = fixture([], {async resets(req){
     if(req.method === 'GET') {
       const accountId = new URL(req.url).searchParams.get('accountId')
+      if (state.hold) { state.hold.started.resolve();await state.hold.resume.promise }
       return Response.json({accountId,csrfToken,freshness:'fresh',fetchedAt:Date.now(),availableCount:1,
         credits:['redeemed','available','redeeming'].map(status=>({id:secret+status,status,expiresAt:null,resetType:'codex_rate_limits'}))})
     }
@@ -291,6 +326,44 @@ test('reset needs three explicit account-bound transitions, hides credentials, c
   assert.deepEqual(results[0].value,{accountId:'chatgpt:a',outcome:'reset'})
   await assert.rejects(submit('consume',second))
   assert.deepEqual(log,['begin','advance','consume'])
+})
+
+test('reset confirmation is bound to the issuing channel while slot locking spans clients',async()=>{
+  const f=resetFixture(), account='chatgpt:a'
+  const a='first-channel',b='other-channel',reconnected='new-channel'
+  const offer=async channel=>(await f.resets(account,undefined,channel)).credits[0]
+  const send=(channel,action,ticket)=>f.reset(account,{action,token:ticket.confirmation,channel:a},undefined,channel)
+  const [left,right]=await Promise.all([offer(a),offer(b)])
+  await assert.rejects(send(b,'begin',left));await assert.rejects(send(undefined,'begin',left))
+  const [p,q]=await Promise.allSettled([send(a,'begin',left),send(b,'begin',right)])
+  assert.equal(p.status,'fulfilled');assert.equal(q.status,'rejected')
+  const first=p.value
+  await assert.rejects(send(b,'begin',right));await assert.rejects(send(b,'cancel',first))
+  await assert.rejects(send(reconnected,'advance',first))
+  const last=await send(a,'advance',first)
+  await assert.rejects(send(b,'consume',last));await assert.rejects(send(reconnected,'consume',last))
+  assert.deepEqual(f.log,['begin','advance'])
+  f.state.outcome='unknown'
+  assert.equal((await send(a,'consume',last)).outcome,'unknown')
+  await assert.rejects(send(a,'consume',last));await assert.rejects(send(b,'begin',right))
+  assert.deepEqual(f.log,['begin','advance','consume'])
+  assert.doesNotMatch(JSON.stringify([left,right,first,last]),/channel|private/)
+  const renewed=await send(b,'begin',await offer(b))
+  assert.equal((await send(b,'cancel',renewed)).aborted,true)
+})
+
+test('a late credit listing from another client cannot reissue a consumed offer', async()=>{
+  const f=resetFixture(), account='chatgpt:a'
+  const change=(action,offer)=>f.reset(account,{action,token:offer.confirmation},undefined,'left')
+  const [offer]=(await f.resets(account,undefined,'left')).credits
+  const last=await change('advance',await change('begin',offer))
+  const hold=f.state.hold={started:Promise.withResolvers(),resume:Promise.withResolvers()}
+  const delayed=assert.rejects(f.resets(account,undefined,'right'),{code:'REMOTE_ROUTE'})
+  await hold.started.promise
+  try {assert.equal((await change('consume',last)).outcome,'reset')}
+  finally {hold.resume.resolve()}
+  await delayed
+  assert.deepEqual(f.log,['begin','advance','consume'])
 })
 
 test('reset rejects expired, canceled, disconnected, wrong provider and signed out tickets', async t => {

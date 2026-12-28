@@ -70,6 +70,72 @@ test('a revoked last search slot cannot block stopping or unpairing a live gatew
   }
 })
 
+test('multi-client settings accept exact distinct Tailscale addresses only, with bounded sanitized status',async()=>{
+  const f=fixture(),ip='100.74.1.1',peers=['100.64.0.0','100.127.255.255']
+  const live={...defaults,enabled:true,peers}
+  f.bridge.status=()=>({state:'connected',ip,clients:[
+    {peer:'100.64.3.2',active:1},{peer:peers[0],active:3,channel:'secret'},
+    {peer:peers[0],active:4},{peer:peers[1],active:-1},null,
+  ]})
+  installSettings(f.ctx,live,actual=>{assert.deepEqual(actual,live);return f.bridge})
+  const {nonce,status,settings}=await (await f.get()).json()
+  assert.deepEqual(settings,live)
+  assert.deepEqual(status.clients,[{peer:peers[0],active:3}])
+  for (const bad of [null,'100.64.1.1',{},[null],[''],[peers[0],peers[0]],['100.64.1.01'],['100.64.0.0/10'],
+      ['100.128.0.0'],['127.0.0.1'],['::ffff:100.64.1.1'],[ip],Array.from({length:9},(_,i)=>'100.64.1.'+i)]) {
+    const res=await f.post(nonce,{...live,peers:bad})
+    assert.equal(res.status,400);assert.equal((await res.json()).error,'badPeer')
+  }
+  assert.equal((await f.post(nonce,{...live,peer:peers[0]})).status,400)
+  assert.equal((await f.post(nonce,{...defaults,enabled:true,peer:ip})).status,400)
+  assert.equal(f.saved(),undefined)
+  f.bridge.status=()=>({state:'ready',ip,clients:[{peer:peers[0],active:3}]})
+  assert.equal((await (await f.get()).json()).status.clients,undefined)
+})
+
+test('a legacy client list expands with explicit consent and shrinks without stale peer keys or lost search grants',async()=>{
+  const [a,b]=['100.77.1.1','100.77.1.2'], f=fixture(), get=f.ctx.get
+  const api={version:1,listSlots:()=>[{account:'chatgpt:A',generation:'A'.repeat(16),ready:true}],searchSlot:async()=>assert.fail()}
+  f.ctx.get=k=>k==='chatgptSlotSearch'?api:get(k)
+  const original={...defaults,enabled:true,peer:a}
+  installSettings(f.ctx,original,()=>f.bridge)
+  const {nonce,search,settings}=await (await f.get()).json()
+  assert.deepEqual(settings,original)
+  const searchSlots=[search.slots[0].binding]
+  const both={...defaults,enabled:true,peers:[a,b],searchEnabled:true,searchSlots}
+  for(const bad of [{},{confirmPeers:[a]},{confirmPeers:[b]},{confirmPeers:[b],confirmSearch:['unrelated']}]) {
+    assert.equal((await f.post(nonce,{...both,...bad})).status,400)
+  }
+  assert.equal(f.saved(),undefined)
+  assert.equal((await f.post(nonce,{...both,confirmPeers:[b],confirmSearch:searchSlots})).status,200)
+  assert.deepEqual(f.saved(),{...both,retained:42})
+  installSettings(f.ctx,both,()=>f.bridge)
+  const next=(await (await f.get()).json()).nonce
+  let edited
+  f.editor.edit=async(_,change)=>{edited=change({...both,retained:42})}
+  assert.equal((await f.post(next,{...both,peers:[b,a]})).status,200)
+  assert.deepEqual(edited,{...both,peers:[b,a],retained:42})
+  assert.equal((await f.post(next,{...both,peers:[b]})).status,200)
+  assert.deepEqual(edited,{...original,peer:b,retained:42,searchEnabled:true,searchSlots})
+  f.ctx.get=get // revoked search cannot block removing a device or stopping
+  assert.equal((await f.post(next,{...both,peers:[b]})).status,200)
+  assert.deepEqual(edited,{...original,peer:b,retained:42})
+  assert.equal((await f.post(next,{...both,enabled:false})).status,200)
+  assert.deepEqual(edited,{...defaults,peers:[a,b],retained:42})
+  assert.equal((await f.post(next,{...both,peers:[]})).status,200)
+  assert.deepEqual(edited,{...defaults,enabled:true,retained:42})
+})
+
+test('adding eight devices to an unpaired gateway requires matching addresses and no retained consent',async()=>{
+  const f=fixture(),peers=Array.from({length:8},(_,i)=>'100.64.1.'+i)
+  apply(f.ctx,{})
+  const {nonce}=await (await f.get()).json()
+  const next={...defaults,enabled:true,peers}
+  assert.equal((await f.post(nonce,next)).status,400)
+  assert.equal((await f.post(nonce,{...next,confirmPeers:peers})).status,200)
+  assert.deepEqual(f.saved(),{...next,retained:42})
+})
+
 test('directory suggests public IDs only, without granting access or losing manual IDs', async () => {
   const f = fixture()
   f.ctx.llm.listProviders = () => ['kimi', 'openai-codex', 'chatgpt-session', 'llm-remote', 'kimi', '*', null, 'deepseek']

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { isIPv4 } from 'node:net'
 import { randomUUID, createHash } from 'node:crypto'
 import { packAttachments, unpackAttachments } from './attachments.mjs'
 import { homedir } from 'node:os'
@@ -196,8 +197,17 @@ function readPolicy(loadPolicy) {
   return {max:slots,heavy:Number.isInteger(heavy) && heavy>=1 && heavy<=cap ? heavy : Math.min(2,cap),adaptive:adaptive!==false}
 }
 
-export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = spawn) {
+export function createBridge(ctx, {mode,peer='',peers,providers,loadPolicy}, launch = spawn) {
   if (!['gateway','remote'].includes(mode)) throw Error('Неизвестный режим')
+  const multi=peers!==undefined
+  if (multi && (mode!=='gateway' || peer!=='' || !Array.isArray(peers) || peers.length<2 || peers.length>8)) throw Error('Invalid gateway client list')
+  const addresses=multi?[...peers]:peer===''?[]:[peer]
+  const allowed=new Set(addresses)
+  if (allowed.size!==addresses.length || addresses.some(ip=>{
+    if (typeof ip!=='string' || !isIPv4(ip)) return true
+    const [a,b]=ip.split('.').map(Number)
+    return a!==100 || b<64 || b>127
+  })) throw Error('Invalid tunnel peer')
   const status = {state:'starting',ip:'',url:'',message:''}
   const diagnostics={completed:0,failed:0,recovered:0,aborted:0,offloads:0,errors:[],offloadEvents:[]}
   // Correlate only an opaque client step nonce within the same connection,
@@ -224,11 +234,18 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     diagnostics.recovered+=series.failed
     for (const event of series.events) event.recoveredAt=now
   }
-  const pending = new Map(), active = new Map(), cache = replayCache()
+  // Remote has a single pending queue. Gateway has one independent request
+  // namespace per authenticated connection, with shared process-wide budgets.
+  const pending = new Map(), clients = new Map(), cache = replayCache()
+  function activeCount() {
+    let size=0
+    for (const client of clients.values()) size+=client.active.size
+    return size
+  }
   const searchSlots=new Set(),recentSearches=new Map()
   // Keep the most recent non-idempotent RPC IDs across channel replacement,
   // not payloads. A deliberate new DSH attempt always carries a fresh RPC ID.
-  const recentWrites=new Set()
+  const writesByPeer=new Map(addresses.map(ip=>[ip,new Set()]))
   const cancellableStreams=new WeakSet()
   const waiting = [], running = new Set(), lanes=new Map()
   let heavyActive=0, policy=readPolicy(loadPolicy), policyEpoch=0, wakeTimer
@@ -401,21 +418,23 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     if (!upload) return
     clearTimeout(upload.timer); reserved -= upload.total; uploads.delete(key)
   }
-  function appendPart({key,index,total,body}) {
+  function appendPart(client,{key,index,total,body}) {
     if (typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key) || !Number.isSafeInteger(index) || index < 0 ||
         !Number.isSafeInteger(total) || total < 1 || total > TOTAL || typeof body !== 'string' || body.length>PART*4/3) throw Error('failed')
     const buf=Buffer.from(body,'base64')
     if (!buf.length || buf.length!==Math.min(PART,total-index*PART)) throw Error('failed')
+    key=client.id+':'+key
     if (!index && !uploads.has(key)) {
       if (uploads.size>=LIMIT || total+reserved>TOTAL) throw Error('busy')
-      uploads.set(key,{parts:[],total}); reserved+=total
+      uploads.set(key,{client,parts:[],total}); reserved+=total
     }
     const u=uploads.get(key)
     if (u?.total!==total || index!==u.parts.length) throw Error('failed')
     u.parts.push(buf); clearTimeout(u.timer); u.timer=setTimeout(()=>release(key),90000); u.timer.unref()
     return {index}
   }
-  let channel = '', closed = false
+  let channel = '', closed = false // channel is the Remote side only
+  const live=client=>client ? clients.get(client.id)===client : !!channel
   const exe = fileURLToPath(new URL('./dsh-llm-tunnel.exe',import.meta.url))
   const env = {...process.env}
   for (const key of Object.keys(env)) {
@@ -435,7 +454,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       const item=outgoing.shift()
       item.detach()
       try {
-        if (closed || channel!==item.channel) throw Error(OFFLINE)
+        if (closed || !live(item.client) || (!item.client && channel!==item.frame.channel)) throw Error(OFFLINE)
         item.signal?.throwIfAborted()
         item.verify?.()
         write(item.frame); item.resolve()
@@ -452,10 +471,10 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       proc.stdin.once('drain',flush)
     }
   }
-  async function send(data,signal,verify) {
-    if (!channel || closed) throw Error(OFFLINE)
+  async function send(data,signal,verify,client) {
+    if (!live(client) || closed) throw Error(OFFLINE)
     signal?.throwIfAborted()
-    const frame={channel,data:{v:1,...data}}
+    const frame={channel:client?.id??channel,data:{v:1,...data}}
     if (!paused) {verify?.();return write(frame)}
     if (outgoing.length>=QUEUE) throw Error(ERRORS.busy)
     return new Promise((resolve,reject)=>{
@@ -464,11 +483,39 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         if (index>=0) outgoing.splice(index,1)
         reject(signal.reason)
       }
-      const item={channel,signal,frame,verify,resolve,reject,detach:()=>signal?.removeEventListener('abort',abort)}
+      const item={client,signal,frame,verify,resolve,reject,detach:()=>signal?.removeEventListener('abort',abort)}
       signal?.addEventListener('abort',abort,{once:true}); outgoing.push(item)
     })
   }
+  function drop(client) {
+    if (!client || !live(client)) return
+    clients.delete(client.id)
+    for (const controller of client.active.values()) controller.abort()
+    client.active.clear()
+    for (const [key,u] of uploads) if (u.client===client) release(key)
+    for (const key of attempts.keys()) if (key.startsWith(client.id+':')) attempts.delete(key)
+    for (let i=outgoing.length-1;i>=0;i--) {
+      const item=outgoing[i]
+      if (item.client!==client) continue
+      outgoing.splice(i,1); item.detach();item.reject(Error(OFFLINE))
+    }
+    status.state=clients.size?'connected':'disconnected'
+  }
+  function connectClient(frame) {
+    // The helper derives peer from the tailnet socket, never frame.data.
+    // A legacy helper without peer metadata is safe ONLY in single-IP mode.
+    const ip=frame.peer===undefined && !multi?peer:frame.peer
+    const id=frame.channel
+    if (!allowed.has(ip) || ip===status.ip || typeof id!=='string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || clients.has(id)) return
+    for (const client of clients.values()) if (client.peer===ip) {
+      if (multi || frame.peer!==undefined) return
+      drop(client)
+    }
+    clients.set(id,{id,peer:ip,active:new Map(),recentWrites:writesByPeer.get(ip)})
+    status.state='connected';status.message=''
+  }
   function disconnect() {
+    for (const client of clients.values()) drop(client)
     channel = ''
     attempts.clear()
     status.epoch=(status.epoch??0)+1
@@ -481,8 +528,6 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     running.clear(); budget=0; lanes.clear(); heavyActive=0
     for (const key of uploads.keys()) release(key)
     for (const p of pending.values()) p.fail(Error(OFFLINE))
-    for (const controller of active.values()) controller.abort()
-    active.clear()
   }
   function close(error = false) {
     if (closed) return
@@ -497,38 +542,41 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     killer.unref()
     proc.once('exit',()=>clearTimeout(killer))
   }
-  async function serve(msg,frameBytes) {
+  async function serve(client,msg,frameBytes) {
+    const {active,recentWrites}=client
+    const reply=(data,signal)=>send(data,signal,undefined,client)
     const {id,op,account,options} = msg
     if (op === 'cancel') {
       const current=active.get(id)
       if (current && cancellableStreams.delete(current)) diagnostics.aborted++
       current?.abort(); active.delete(id)
-      if (msg.transfer) release(msg.transfer)
+      if (typeof msg.transfer==='string') release(client.id+':'+msg.transfer)
       return
     }
     // A health check has no model or account access. It must still be able
     // to answer when every generation slot is occupied.
-    if (op==='ping' && !active.has(id)) return send({id,op,result:{ok:true}}).catch(()=>{})
+    if (op==='ping' && !active.has(id)) return reply({id,op,result:{ok:true}}).catch(()=>{})
     if (op==='search') {
-      const error=code=>send({id,op,result:{error:code}}).catch(()=>{})
-      if (active.has(id) || recentSearches.has(id)) return
+      const error=code=>reply({id,op,result:{error:code}}).catch(()=>{})
+      const searchKey=client.peer+':'+id
+      if (active.has(id) || recentSearches.has(searchKey)) return
       if (typeof providers.search!=='function') return error('NO_ADAPTER')
       if (frameBytes>26000 || Object.keys(msg).some(k=>!['v','id','op','account','binding','query','maxResults','budgetMs'].includes(k))) return error('INVALID')
       let payload
       try {payload=searchInput(msg)} catch {return error('INVALID')}
       const now=Date.now()
       for (const [k,until] of recentSearches) if (until<=now) recentSearches.delete(k)
-      if (active.size>=LIMIT || searchSlots.size>=2 || searchSlots.has(account) || recentSearches.size>=120) return error('LIMIT')
-      recentSearches.set(id,now+60000)
-      const ctrl=new AbortController(),timeout=AbortSignal.timeout(payload.budgetMs),initial=channel
+      if (activeCount()>=LIMIT || searchSlots.size>=2 || searchSlots.has(account) || recentSearches.size>=120) return error('LIMIT')
+      recentSearches.set(searchKey,now+60000)
+      const ctrl=new AbortController(),timeout=AbortSignal.timeout(payload.budgetMs)
       const signal=AbortSignal.any([ctrl.signal,timeout])
       active.set(id,ctrl);searchSlots.add(account)
-      const expired=()=>{if (initial===channel && active.get(id)===ctrl) void error('TIMEOUT')}
+      const expired=()=>{if (live(client) && active.get(id)===ctrl) void error('TIMEOUT')}
       timeout.addEventListener('abort',expired,{once:true})
       try {
         const result=searchOutput(await providers.search(payload,signal),payload.maxResults)
-        if (initial===channel && !signal.aborted) await send({id,op,result},signal)
-      } catch(e) {if (initial===channel && !signal.aborted) await error(safeCode(e))}
+        if (!signal.aborted) await reply({id,op,result},signal)
+      } catch(e) {if (live(client) && !signal.aborted) await error(safeCode(e))}
       finally {
         timeout.removeEventListener('abort',expired)
         if (active.get(id)===ctrl) active.delete(id)
@@ -538,11 +586,11 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
     }
     if (active.has(id) || !['catalog','stream','part','resets','reset'].includes(op)) return
     if (op==='stream' || op==='reset') {
-      if (recentWrites.has(id)) return send({id,op:'error',code:'failed'})
+      if (recentWrites.has(id)) return reply({id,op:'error',code:'failed'})
       recentWrites.add(id)
       if (recentWrites.size>4096) recentWrites.delete(recentWrites.values().next().value)
     }
-    if (active.size >= LIMIT) return send({id,op:'error',code:'busy'})
+    if (activeCount() >= LIMIT) return reply({id,op:'error',code:'busy'})
     const ctrl = new AbortController()
     const {signal} = ctrl
     active.set(id,ctrl)
@@ -580,7 +628,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
       if (signal.aborted) return
       ctrl.abort()
       active.delete(id)
-      void send(op==='stream' ? failureFrame(safeFailure({code:'GATEWAY_TIMEOUT'})) : {id,op:'error',code:'timeout'}).catch(()=>{})
+      void reply(op==='stream' ? failureFrame(safeFailure({code:'GATEWAY_TIMEOUT'})) : {id,op:'error',code:'timeout'}).catch(()=>{})
     },op !== 'stream' ? 44000 : msg.persistent ? 86400000 : 1800000)
     // Providers can be slow to unwind (or ignore abort). Do not let a 24 h
     // persistent watchdog keep a closed plugin and its payload alive.
@@ -591,28 +639,31 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         const result = await providers.catalog(signal)
         const features=['parts','reset','ping','steps']
         if (typeof providers.search==='function') features.push(feature)
-        if (!signal.aborted) await send({id,op:'catalog',result,features,limit:LIMIT},signal)
+        if (!signal.aborted) await reply({id,op:'catalog',result,features,limit:LIMIT},signal)
         return
       }
-      if (op === 'part') { await send({id,op,result:appendPart(msg)},signal); return }
+      if (op === 'part') { await reply({id,op,result:appendPart(client,msg)},signal); return }
       if (typeof account !== 'string' || !account.length || account.length>512) throw Error('failed')
       if (op==='resets' || op==='reset') {
         if (!/^chatgpt:[a-zA-Z0-9_-]{1,160}$/.test(account) || (op==='reset' && !confirmationValid(msg.confirmation))) throw Error('failed')
-        const result = op==='resets' ? await providers.resets(account,signal) : await providers.reset(account,msg.confirmation,signal)
-        if (!signal.aborted) await send({id,op,result},signal)
+        const result = op==='resets' ? await providers.resets(account,signal,client.id) : await providers.reset(account,msg.confirmation,signal,client.id)
+        if (!signal.aborted) await reply({id,op,result},signal)
         return
       }
       let payload = msg
       if (msg.transfer) {
-        const u=uploads.get(msg.transfer)
+        if (typeof msg.transfer!=='string') throw Error('failed')
+        const transfer=client.id+':'+msg.transfer
+        const u=uploads.get(transfer)
         if (!u || u.parts.length!==Math.ceil(u.total/PART)) throw Error('failed')
-        release(msg.transfer)
+        release(transfer)
         requestBytes=u.total
         payload=JSON.parse(Buffer.concat(u.parts,u.total).toString('utf8'))
       } else requestBytes=frameBytes
-      const args = request(payload.options, key=>cache.get(key,account))
+      const replayOwner=JSON.stringify([client.peer,account])
+      const args = request(payload.options, key=>cache.get(key,replayOwner))
       if (typeof msg.stepToken==='string' && /^[a-f0-9]{32}$/.test(msg.stepToken) && typeof account==='string' && account.length<=512 && args.model.length<=512) {
-        seriesKey=JSON.stringify([account,args.model,typeof args.reasoningEffort==='string'?args.reasoningEffort.slice(0,64):null,msg.stepToken])
+        seriesKey=client.id+':'+JSON.stringify([account,args.model,typeof args.reasoningEffort==='string'?args.reasoningEffort.slice(0,64):null,msg.stepToken])
       }
       messageCount=args.messages.length
       imageCount=payload.attachments?.filter(a=>a?.type==='image').length ?? 0
@@ -625,11 +676,11 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         payload.attachments=undefined;payload.options=undefined
         signal.throwIfAborted()
         stage='provider'
-        for await (const chunk of providers.stream(account,{...args,signal})) {
+        for await (const chunk of providers.stream(account,{...args,signal},client.peer)) {
           if (signal.aborted) return
           if (!types.has(chunk.type)) throw Error('failed')
-          if (chunk.type === 'finish') return finish(chunk,cache,account)
-          await send({id,op:'chunk',chunk},signal)
+          if (chunk.type === 'finish') return finish(chunk,cache,replayOwner)
+          await reply({id,op:'chunk',chunk},signal)
           if (partialOutput(chunk)) partial=true
         }
         throw Object.assign(Error('Missing finish'),{code:'STREAM_CLOSED'})
@@ -645,7 +696,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         const failed=end.reason.kind==='error' || end.reason.kind==='aborted'
         const frame=failed ? failureFrame(end.reason.failure,end.reason.kind) : {id,op:'chunk',chunk:end}
         stage='delivery'
-        await send(frame,signal)
+        await reply(frame,signal)
         if (!failed) {
           diagnostics.completed++
           if (!signal.aborted) recovered(seriesKey)
@@ -657,10 +708,10 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
         // offloadImages on .failure rather than on the thrown wrapper.
         const source=typeof e?.failure?.code==='string' ? e.failure : e
         const failure=safeFailure(source,'error',stage==='provider'?'GATEWAY_STREAM':'REMOTE_ATTACHMENT')
-        await send(failureFrame(failure),signal).catch(()=>{})
+        await reply(failureFrame(failure),signal).catch(()=>{})
         return
       }
-      if (!signal.aborted) await send({id,op:'error',code:e?.code==='REMOTE_ATTACHMENT'?'attachment':e?.message === ERRORS.size ? 'size':'failed'},signal).catch(()=>{})
+      if (!signal.aborted) await reply({id,op:'error',code:e?.code==='REMOTE_ATTACHMENT'?'attachment':e?.message === ERRORS.size ? 'size':'failed'},signal).catch(()=>{})
     } finally {
       signal.removeEventListener('abort',stopTimer)
       clearTimeout(timer)
@@ -683,19 +734,32 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
           }
           case 'ready': status.ip = frame.ip; status.url = ''; break
           case 'connected':
+            if (mode==='gateway') return connectClient(frame)
+            if (frame.peer!==undefined && frame.peer!==peer) return
             if (!peer || !frame.channel) throw Error()
             disconnect(); channel = frame.channel; break
-          case 'disconnected': case 'error': disconnect(); status.url=''; break
+          case 'disconnected':
+            if (mode==='gateway') {
+              if (frame.channel===undefined && !multi) return drop(clients.values().next().value)
+              return drop(clients.get(frame.channel))
+            }
+            if (frame.channel!==undefined && frame.channel!==channel) return
+            disconnect(); status.url=''; break
+          case 'error': disconnect(); status.url=''; break
           default: return
         }
         status.state = frame.event
         status.message = frame.event === 'error' ? 'Ошибка tsnet. Проверьте сеть и адрес узла.' : ''
         return
       }
-      if (!channel || frame.channel !== channel) return
+      const client=clients.get(frame.channel)
+      if (mode==='gateway' ? !client : !channel || frame.channel!==channel) return
       const msg = frame.data
       if (msg?.v !== 1 || typeof msg.id !== 'string' || !/^[a-f0-9-]{36}$/.test(msg.id)) return
-      if (mode === 'gateway') serve(msg,frameBytes).catch(()=>{if (channel===frame.channel) close(true)})
+      if (mode === 'gateway') serve(client,msg,frameBytes).catch(()=>{
+        // A single channel's failed reply must not retire the shared listener.
+        if (proc.stdin.destroyed || proc.stdin.writable===false) close(true)
+      })
       else pending.get(msg.id)?.push(msg)
     } catch { close(true) }
   }
@@ -703,7 +767,7 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   proc.once('exit',()=>close(true))
   const lines = createInterface({input:proc.stdout,crlfDelay:Infinity})
   lines.on('line',receive).on('error',()=>close(true)).on('close',()=>close(true))
-  try { write({mode,peer,dir}) } catch { close(true) }
+  try { write({mode,peer,dir,...multi && {peers:addresses}}) } catch { close(true) }
 
   async function* call(op, payload, signal, job,verify) {
     if (mode !== 'remote' || !channel || closed) throw Error(OFFLINE)
@@ -846,10 +910,10 @@ export function createBridge(ctx, {mode,peer='',providers,loadPolicy}, launch = 
   }
   return {
     refreshPolicy,exited,ping,search,
-    status:labelFor=>({...status,active:mode==='gateway'?active.size:running.size,queued:waiting.length,limit,
+    status:labelFor=>({...status,active:mode==='gateway'?activeCount():running.size,queued:waiting.length,limit,
       lanes:snapshotLanes(labelFor),
       heavyActive,heavyQueued:waiting.filter(t=>t.heavy).length,
-      ...(mode==='gateway' && {diagnostics:structuredClone(diagnostics)})}),close:()=>close(),
+      ...(mode==='gateway' && {clients:Array.from(clients.values(),c=>({peer:c.peer,active:c.active.size})),diagnostics:structuredClone(diagnostics)})}),close:()=>close(),
     catalog:signal=>single('catalog',{},signal),
     resets:(account,signal)=>single('resets',{account},signal),
     reset:(account,confirmation,signal)=>single('reset',{account,confirmation},signal),
