@@ -60,6 +60,11 @@ window.__ModuleLoader__.load({
         teamFailed:'Изменение не подтверждено. Проверьте состояние Agent Team.',
         auxiliary:'В DSH 0.4 проверьте настройки вспомогательных моделей: заголовки, Timeline и перевод могут расходовать отдельную квоту, в том числе DeepSeek Flash при автовыборе. Туннель не меняет эти настройки.',
         enabledSearch:'Разрешено',
+        searchPermission:'Разрешение профиля',searchMissing:'Разрешение ещё не сохранено.',searchPinnedOff:'ChatGPT выбран, но поиск запрещён. Нажмите «Разрешить поиск».',
+        searchConsent:'Разрешить поиск в удалённых GPT-чатах всего профиля? Каждый поиск расходует квоту выбранного аккаунта ChatGPT. Само включение запрос не отправляет.',
+        searchTest:'Выполнить тестовый GPT-поиск',searchTestConfirm:'Отправить один реальный запрос через этот слот? Будет израсходована квота ChatGPT. Повтора не будет.',
+        searchTestHint:'Для теста откройте меню модели в текущем GPT-чате → GPT Search.',searchVerified:'Поиск подтверждён шлюзом',searchEmpty:'Поиск выполнен, но проверенных источников нет.',searchLast:'Последняя попытка',searchLost:'Результат не получен. Не повторяйте тест, пока не проверите расход.',
+        srSTORAGE_READ:'Не удалось прочитать разрешение. Перезапустите DSH и проверьте хранилище профиля.',srSTORAGE_WRITE:'Запись не подтверждена. Проверьте права на профиль и свободное место.',srSTORAGE_CORRUPT:'Запись повреждена. Сохраните разрешение заново.',srPENDING:'Настройка прервалась. Проверьте провайдер и снова разрешите поиск.',srSTALE:'Настройки изменились. Обновите меню.',srBUSY:'Дождитесь завершения операции.',srCHAT_REQUIRED:'Нужен основной чат, в котором уже была отправка на выбранную GPT-модель.',srTOOL_UNAVAILABLE:'Проверьте доступность web_search и разрешения инструментов DSH.',srTEST_EXPIRED:'Подтверждение устарело или уже использовано. Проверьте выбранный чат.',
         stagepolicy:'Права',stagecatalog:'Каталог',stagesearch:'Поиск',stageproof:'Проверка результата',
         mixTitle:'Субагенты · Разрешить другие провайдеры', mixHint:'Для всех удалённых GPT-чатов профиля. Запуск через домашний DSH, возможен расход по тарифу модели. Только новые независимые агенты. Разрешение не включает поиск и загрузку страниц.',
         mixFind:'Проверить модели DSH', mixEmpty:'Нет доступных пар. Сначала разрешите точную пару в штатном списке субагентов DSH.',
@@ -125,6 +130,9 @@ window.__ModuleLoader__.load({
       },
       en: {
         enabledSearch:'Allowed',
+        searchPermission:'Profile permission',searchMissing:'Permission has not been saved yet.',searchPinnedOff:'ChatGPT is selected but blocked. Click Allow search.',searchConsent:'Allow search in remote GPT chats across this profile? Searches use the selected ChatGPT quota. Enabling sends no search.',
+        searchTest:'Run a GPT test search',searchTestConfirm:'Send one real search through this slot? It consumes ChatGPT quota. No retries.',searchTestHint:'To test, open the model menu in your current GPT chat → GPT Search.',searchVerified:'Gateway confirmed search',searchEmpty:'Search completed without verified sources.',searchLast:'Last attempt',searchLost:'Outcome unknown. Check usage before another test.',
+        srSTORAGE_READ:'Cannot read permission. Restart DSH and check profile storage.',srSTORAGE_WRITE:'Save not verified. Check disk space and profile access.',srSTORAGE_CORRUPT:'Damaged setting. Save permission again.',srPENDING:'Incomplete setup. Check provider and allow search again.',srSTALE:'Settings changed. Refresh the menu.',srBUSY:'Wait for the current operation.',srCHAT_REQUIRED:'Use a root chat with a previous request on this GPT model.',srTOOL_UNAVAILABLE:'Check web_search availability and tool permissions.',srTEST_EXPIRED:'Expired or used confirmation. Check the chat.',
         searchSetup:'Set ChatGPT + HTTP and allow search',searchConfirm:'Pin ChatGPT · LLM Tunnel and direct HTTP for this entire DSH profile? Other chats cannot use this search. Disabling search will not restore the previous provider.',srHTTP_REQUIRED:'Fetch blocked: select direct HTTP',
         stagepolicy:'Permissions',stagecatalog:'Catalog',stagesearch:'Search',stageproof:'Verify results',
         mixTitle:'Subagents · Allow other providers',mixHint:'All remote GPT chats in this profile. Runs via home DSH; model charges may apply. New independent workers only. Does not authorize search or fetch.',
@@ -189,6 +197,9 @@ window.__ModuleLoader__.load({
       },
       zh: {
         enabledSearch:'已允许',
+        searchPermission:'配置权限',searchMissing:'尚未保存权限。',searchPinnedOff:'已选 ChatGPT，但未授权。请点击允许搜索。',searchConsent:'允许此配置中的远程 GPT 对话使用搜索？搜索会消耗所选 ChatGPT 账号的额度。开启不会发送搜索。',
+        searchTest:'执行 GPT 测试搜索',searchTestConfirm:'使用此账号发送一次真实搜索？会消耗 ChatGPT 额度，不会重试。',searchTestHint:'测试请打开当前 GPT 对话的模型菜单 → GPT Search。',searchVerified:'网关已确认搜索',searchEmpty:'搜索已完成，无可验证来源。',searchLast:'上次尝试',searchLost:'结果未知，请先检查用量再测试。',
+        srSTORAGE_READ:'读取权限失败，请重启 DSH 并检查配置存储。',srSTORAGE_WRITE:'无法确认保存，请检查磁盘和写权限。',srSTORAGE_CORRUPT:'设置损坏，请重新保存。',srPENDING:'设置未完成，请检查提供商并重新允许搜索。',srSTALE:'设置已更改，请刷新。',srBUSY:'请等待当前操作完成。',srCHAT_REQUIRED:'需要使用此 GPT 模型发过请求的主对话。',srTOOL_UNAVAILABLE:'请检查 web_search 和工具权限。',srTEST_EXPIRED:'确认已过期或已使用，请检查对话。',
         searchSetup:'设置 ChatGPT + HTTP 并允许搜索',searchConfirm:'为整个 DSH 配置固定 ChatGPT · LLM Tunnel 和直接 HTTP 抓取？其他对话将无法使用此搜索。禁用后不会恢复原提供商。',srHTTP_REQUIRED:'已阻止抓取：请选择直接 HTTP',
         stagepolicy:'权限',stagecatalog:'目录',stagesearch:'搜索',stageproof:'验证结果',
         mixTitle:'子智能体 · 允许其他提供商',mixHint:'适用于此配置的所有远程 GPT 对话。通过家庭 DSH 运行，可能产生费用。仅限新建独立智能体，不授权搜索或网页抓取。',mixFind:'检查 DSH 模型',mixEmpty:'没有可用模型。请先在 DSH 子智能体设置中允许具体的提供商与模型。',mixNo:'禁止',mixYes:'仅明确指定',mixOnce:'每项任务由所有者确认',mixReset:'清空列表',mixApproval:'DeepSeek 仅可单次确认；无法确认时禁止启动。更改策略后请创建新的子智能体。',mixFail:'检查失败，请刷新并检查权限。',mixSave:'保存子智能体规则',
@@ -266,7 +277,7 @@ window.__ModuleLoader__.load({
         ...(body && { method: 'POST', headers: { 'content-type': 'application/json', 'x-llm-remote': nonce }, body: JSON.stringify(body) }),
       })
       const result = await response.json()
-      if (!response.ok) throw new Error(result.error)
+      if (!response.ok) throw Object.assign(new Error(result.error),{code:result.code})
       return result
     }
 
@@ -531,36 +542,124 @@ window.__ModuleLoader__.load({
             pausedUntil>now && h('span',{style:{color:accent}},`${t('loadPause')} ${new Date(pausedUntil).toLocaleTimeString()}`)))))
     }
 
+    function searchState(search,account) {
+      const pinned=search?.selected==='llm-tunnel-chatgpt'
+      const binding=account?.provider===CHAT && account.search?.binding
+      const slot=typeof binding==='string' && /^[a-f0-9]{64}$/.test(binding) ? binding.slice(0,8) : null
+      const storageError=({'read-error':'STORAGE_READ',corrupt:'STORAGE_CORRUPT',pending:'PENDING'})[search?.storage]
+      const support=!search?.connected?'OFFLINE':!search.registered?'NO_WEB':account ?
+        search.protocol!=='gpt-search-v1'?'OLD_GATEWAY':slot?'OK':account.search?.error||'NO_SLOT':search.support
+      const on=!!(pinned && search?.storage==='saved' && search.enabled && slot && support==='OK')
+      return {pinned,slot,storageError,support,on}
+    }
+    async function searchAction(action,{data,t,sessionId,model,account},signal) {
+      const {search,nonce}=data
+      const selected=account?{model,binding:account.search?.binding}:{}
+      const post=(action,fields)=>request('',signal,{action,search:fields},nonce)
+      if (action==='test') {
+        const {challenge}=await post('searchPrepare',{...selected,sessionId,revision:search.revision})
+        if (!challenge?.token || challenge.slot!==searchState(search,account).slot) throw Error()
+        signal.throwIfAborted()
+        if (!window.confirm(`${t('searchTestConfirm')}\n\n${account.label} · #${challenge.slot}\n${challenge.query}`)) return
+        signal.throwIfAborted()
+        const result=await post('searchTest',{token:challenge.token,confirmed:true})
+        if (result.test?.completed!==true || result.test.slot!==challenge.slot) throw Error()
+        return result
+      }
+      if (action==='check') {
+        const result=await request('?searchCheck',signal)
+        if (result.nonce!==nonce) throw Error()
+        return result
+      }
+      const enabled=action==='setup'||!search.enabled
+      if (enabled && !window.confirm(action==='setup'?`${t('searchConfirm')}\n${t('searchConsent')}`:t('searchConsent'))) return
+      const result=await post('searchPolicy',{enabled,revision:search.revision,...enabled && selected,
+        ...action==='setup' && {pinWeb:true,webRevision:search.webRevision}})
+      const readback=await request('',signal)
+      if (readback.nonce!==nonce || readback.search?.storage!=='saved' || readback.search.enabled!==enabled ||
+          readback.search.revision===search.revision || readback.search.revision!==result.search?.revision ||
+          enabled && readback.search.selected!=='llm-tunnel-chatgpt') throw Object.assign(Error(),{code:'STALE'})
+      return {search:readback.search}
+    }
+    function SearchPanel(props) {
+      const {data,t,busy,setBusy,savedPatch,account,sessionId}=props, search=data.search
+      const [feedback,setFeedback]=useState(null), active=useRef(null)
+      useEffect(()=>()=>{active.current?.abort()},[])
+      const {pinned,slot,support,on,storageError}=searchState(search,account)
+      const canWrite=!busy && search.storage!=='read-error'
+      const canEnable=canWrite && search.connected && search.registered && (!account || !!slot)
+      const needsSetup=!pinned || search.fetch!=='http'
+      const last=search.last
+      const label=id=>id==='unknown'?t('searchUnknown'):id
+      async function run(action) {
+        if (busy || active.current) return
+        const ctrl=active.current=new AbortController()
+        ctrl.test=action==='test'
+        setBusy(true);setFeedback(null)
+        try {
+          const result=await searchAction(action,props,AbortSignal.any([ctrl.signal,AbortSignal.timeout(action==='test'?90000:35000)]))
+          if (!result || ctrl.signal.aborted) return
+          savedPatch({search:result.search})
+          if (action!=='check') setFeedback(result.test?{proof:result.test}:{saved:result.search.revision})
+        } catch(e) {
+          if (!ctrl.signal.aborted) {
+            const key='sr'+e.code
+            setFeedback({error:Object.hasOwn(copy.en,key)?key:action==='test'?'searchLost':'searchFail',
+              uncertain:action==='test' && ['TIMEOUT','ABORTED','FAILED','UNCONFIRMED','OFFLINE'].includes(e.code)})
+            savedPatch({})
+          }
+        } finally {active.current=null;setBusy(false)}
+      }
+      const proof=feedback?.proof
+      return h('div',{style:{...stack,gap:6,paddingTop:6,fontSize:13}},
+        !account && h('strong',null,t('searchTitle')),
+        h('div',{role:'status'},t('searchPermission'),': ',h('b',null,search.enabled?t('enabledSearch'):t('srOFF')),
+          ' · ',t(data.state),' · ',search.protocol||'—',slot && ` · #${slot}`),
+        storageError ? alert(t('sr'+storageError)) : search.storage==='missing' && h('div',{style:muted},t('searchMissing')),
+        pinned && !search.enabled && !storageError && alert(t('searchPinnedOff')),
+        !pinned && alert(t('srNOT_PINNED')),search.fetch!=='http' && alert(t('srHTTP_REQUIRED')),
+        h('div',{style:muted},t('searchSelection'),': ',label(search.selected),' / ',label(search.fetch)),
+        h('div',{role:'status'},t('sr'+support)),
+        !account && h('div',{style:muted},t('searchGuide'),' ',t('searchTestHint')),
+        h('div',{style:row},
+          !account && button(t('searchCheck'),()=>run('check'),busy),
+          needsSetup && button(t('searchSetup'),()=>run('setup'),!canEnable||!Number.isSafeInteger(search.webRevision),true),
+          (search.enabled||pinned) && button(t(search.enabled?'searchStop':'searchEnable'),()=>run('toggle'),search.enabled?!canWrite:!canEnable,!search.enabled),
+          sessionId && button(t('searchTest'),()=>run('test'),busy||!on),
+          active.current?.test && button(t('cancel'),()=>{active.current?.abort();setFeedback({error:'searchLost'})},false)),
+        active.current && progress(),feedback?.error && alert(t(feedback.error)),
+        feedback?.uncertain && alert(t('searchLost')),
+        feedback?.saved && feedback.saved===search.revision && h('span',{role:'status'},t('saved')),
+        proof && h('div',{role:'status',style:{overflowWrap:'anywhere'}},`${proof.count?t('searchVerified'):t('searchEmpty')} · #${proof.slot} · ${proof.ms} ms · ${t('searchCount')}: ${proof.count}`,
+          proof.urls.map(url=>h('div',{key:url,style:muted},url))),
+        last && (!account || last.slot===slot) && h('div',{style:muted},`${t('searchLast')}: ${t('stage'+last.stage)} · ${last.code==='OK'?'OK':t('sr'+last.code)} · #${last.slot??'—'} · ${last.ms} ms · ${t('searchCount')}: ${last.count}`))
+    }
+
     function Permissions({data,t,busy,setBusy,savedPatch}) {
       const [models,setModels]=useState(null), [edit,setEdit]=useState(null), [message,setMessage]=useState('')
       const [pending,setPending]=useState(''),controller=useRef(null)
       useEffect(()=>()=>controller.current?.abort(),[])
-      const policy=edit??data.mixed,search=data.search
-      const needsSetup=search && (search.selected!=='llm-tunnel-chatgpt'||search.fetch!=='http')
+      const policy=edit??data.mixed
       const same=(a,b)=>a.provider===b.provider && a.model===b.model
       async function run(action) {
         if (busy) return
-        if (action==='setup' && !window.confirm(t('searchConfirm'))) return
         setBusy(true);setPending(action);setMessage('')
         const abort=controller.current=new AbortController()
         try {
-          const query=action==='lookup'?'?mixedModels':action==='check'?'?searchCheck':''
-          const body=query?undefined:action==='mixed'?{action,mixed:policy}:{action:'searchPolicy',search:{revision:search.revision,
-            ...(action==='setup'?{enabled:true,pinWeb:true,webRevision:search.webRevision}:{enabled:!search.enabled})}}
+          const query=action==='lookup'?'?mixedModels':''
+          const body=query?undefined:{action,mixed:policy}
           const result=await request(query,AbortSignal.any([abort.signal,AbortSignal.timeout(30000)]),body,data.nonce)
           if (abort.signal.aborted) return
           if (query && result.nonce!==data.nonce) throw Error()
           if (query && action==='lookup') setModels(result.mixedModels)
           else if (result.mixed) {savedPatch({mixed:result.mixed});setEdit(null)}
-          else if (result.search) savedPatch({search:result.search})
           else throw Error()
           if (body) setMessage('saved')
-        } catch {if (!abort.signal.aborted) setMessage(['lookup','mixed'].includes(action)?'mixFail':'searchFail')}
+        } catch {if (!abort.signal.aborted) setMessage('mixFail')}
         finally {setBusy(false);setPending('')}
       }
       function change(patch){setEdit({...policy,...patch});setMessage('')}
       const entries=[...(models??[]),...policy.routes.filter(r=>!models?.some(m=>same(r,m))).map(r=>({...r,stale:true}))]
-      const label=id=>id==='unknown'?t('searchUnknown'):id
       const feedback=message && (message==='saved'?h('span',{role:'status'},t(message)):alert(t(message)))
       const conflict=edit && edit.revision!==data.mixed.revision
       return h('div',{style:stack},
@@ -579,19 +678,7 @@ window.__ModuleLoader__.load({
             }),h('div',{style:muted},t('mixApproval'))),
           h('div',{style:row},button(t('mixSave'),()=>run('mixed'),busy||!edit||conflict,true),edit && button(t('refresh'),()=>{setEdit(null);setModels(null);setMessage('')},busy)),
           conflict && alert(t('mixFail')),pending==='mixed' && progress()),
-        message!=='searchFail' && feedback,
-        search && h('div',{style:{...stack,borderTop:border,paddingTop:14}},
-          h('strong',null,t('searchTitle'),' · ',search.enabled?t('enabledSearch'):t('srOFF')),
-          h('div',{style:muted},t('searchGuide')),
-          h('div',{role:'status'},search.registered && t('searchRegistered')+' · ',t('searchSelection'),': ',label(search.selected),' / ',label(search.fetch)),
-          h('div',{role:'status'},t('sr'+search.support)),
-          search.selected!=='llm-tunnel-chatgpt' && alert(t('srNOT_PINNED')),
-          search.fetch!=='http' && alert(t('srHTTP_REQUIRED')),
-          h('div',{style:row},button(t('searchCheck'),()=>run('check'),busy),
-            needsSetup && button(t('searchSetup'),()=>run('setup'),busy||search.support!=='OK'||!Number.isSafeInteger(search.webRevision),true),
-            (search.enabled||search.selected==='llm-tunnel-chatgpt') && button(t(search.enabled?'searchStop':'searchEnable'),()=>run('toggle'),busy||!search.enabled && search.support!=='OK',true)),
-          ['check','toggle','setup'].includes(pending) && progress(),message==='searchFail' && feedback,
-          search.last && h('div',{style:muted},`${t('stage'+search.last.stage)} · ${search.last.code==='OK'?'OK':t('sr'+search.last.code)} · #${search.last.slot??'—'} · ${search.last.ms} ms · ${t('searchCount')}: ${search.last.count}`)))
+        feedback)
     }
 
     function Settings({ t }) {
@@ -646,6 +733,7 @@ window.__ModuleLoader__.load({
           h('div', { style: muted }, t('help')),
           h('div', { style: row }, button(t('save'), save, saving || agentBusy || !draft || !data, true), feedback === 'saved' && h('span', { role: 'status' }, t('saved'))),
           feedback && feedback !== 'saved' && alert(t(feedback))),
+        data?.search && h(SearchPanel,{key:'search:'+data.nonce,data,t,busy:saving||agentBusy||!!draft,setBusy:setAgentBusy,savedPatch}),
         h(AgentSettings,{data,t,busy:saving||agentBusy,setBusy:setAgentBusy,onRefresh:refresh,savedPatch}),
         data?.mixed && h(Permissions,{key:data.nonce,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,savedPatch}),
         data?.loadPolicy && h(LoadSettings,{key:`load:${data.nonce}`,data,t,busy:saving||agentBusy,setBusy:setAgentBusy,savedPatch,refresh}),
@@ -1123,7 +1211,7 @@ window.__ModuleLoader__.load({
       const localGroup = groups.find(g => g.id === CHAT)
       const local = useLocalAccounts(sessionId, !!localGroup, open && tab === 'chat', revision, rootChat)
       const selectedKey=remote ? selectedId : undefined
-      const { data, loading, refresh, refreshCatalog, savedDefault } = useSnapshot(open && tab === 'remote', false, remote || open, selectedKey)
+      const { data, loading, refresh, refreshCatalog, savedDefault, savedPatch } = useSnapshot(open && tab === 'remote', false, remote || open, selectedKey)
       const [draft, setDraft] = useState(null), [menuRevision, redraw] = React.useReducer(n=>n+1,0)
       const previous = useRef(new Map()), resetBusy = useRef(false), resetFlow = useRef(false)
       const online = data?.state === 'connected'
@@ -1136,6 +1224,8 @@ window.__ModuleLoader__.load({
       const others = groups.filter(g => g.id !== REMOTE && g.id !== CHAT && g.models.length)
       const showLocal = !!localGroup && (slots.length > 0 || current?.provider === CHAT || local?.failed)
       const selectedRemote = remote ? remotes.find(row => findModel(row, selectedKey)) : undefined
+      const searchInfo=selectedRemote?.provider===CHAT && data?.search ? searchState(data.search,selectedRemote) : null
+      const badge=searchInfo && `GPT Search: ${searchInfo.on?'ON':'OFF'}`
       const localSelection = slots.find(a => a.id === local?.sessionAccountId)
       const selected = remote ? selectedRemote : current?.provider === CHAT ? localSelection : undefined
       const known = findModel(groups.find(g => g.id === current?.provider), selectedId)
@@ -1147,7 +1237,7 @@ window.__ModuleLoader__.load({
       const shortTitle = [modelTitle, currentEffort].filter(Boolean).join(' · ')
       const recovering=!!data?.recovery || data?.state==='restarting'
       const availability=remote && recovering ? t('checking') : t('unavailable')
-      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, teamActive && t('teamActive'), unavailable && availability].filter(Boolean).join(' · ')
+      const title = [remote ? t('remote') : t('local'), shortTitle, selected?.label, badge, teamActive && t('teamActive'), unavailable && availability].filter(Boolean).join(' · ')
       const rows = tab === 'remote' ? remotes : tab === 'chat' ? slots : others
       const activeId = tab === 'other' ? current?.provider : tab === 'chat' ? localSelection?.id : selectedRemote?.id
       const row = rows.find(a => a.id === (preview ?? activeId)) ?? (preview ? undefined : rows[0])
@@ -1289,6 +1379,7 @@ window.__ModuleLoader__.load({
           teamActive && h('small',{title:t('teamActive'),style:{color:accent}},'Team'),
           h('span', { className: 'lrt-trigger-model' }, remote && '☁ ', shortTitle),
           selected && h('span', { className: 'lrt-trigger-account' }, '· ' + compact(selected.label)),
+          badge && h('small',{style:{whiteSpace:'nowrap',color:searchInfo.on?accent:'inherit'}},badge),
           (quota || unavailable) && h('small', { className:'lrt-picker-quota' }, unavailable ? availability : quotaText(quota, now, t)), ' ▾'),
         open && h(Portal, null, h('dialog', { ref: dialog, popover: 'manual', tabIndex: -1, className: 'lrt-picker-dialog lrt-picker-widget',
           'aria-modal': false, 'aria-label': t('model'), onCancel: e => resetBusy.current ? e.preventDefault() : setOpen(false) },
@@ -1316,6 +1407,11 @@ window.__ModuleLoader__.load({
                 !row && h('option', { value: '', disabled: true }, t('provider')),
                 rows.map(g => h('option', { key: g.id, value: g.id }, `${g.name || g.id} · ${t('local')}`))),
               tab !== 'other' && rows.length > 0 && h(AccountCards, { rows, preview: row?.id, selected: selected?.id, pick, saving, t, now, resets:remoteTab ? credits : null }),
+              remoteTab && rowActive && rootChat && searchInfo && h('details',{key:`search:${sessionId}:${current.model}:${data.nonce}:${row.search?.binding}`,open:!searchInfo.on||undefined},
+                h('summary',{style:{cursor:'pointer',fontSize:13,padding:'6px 0'}},badge,' · ',
+                  searchInfo.storageError?t('sr'+searchInfo.storageError):!data.search.enabled?t('searchEnable'):
+                  !searchInfo.pinned?t('srNOT_PINNED'):searchInfo.on?t('searchTest'):t('sr'+searchInfo.support)),
+                h(SearchPanel,{data,t,sessionId,model:current.model,account:selectedRemote,busy:blocked,setBusy:lockReset,savedPatch})),
               remoteTab && chat && h(ResetMenu,{key:JSON.stringify([row.id,row.label,data.nonce,menuRevision]),account:row,credits:credits.get(row.id),nonce:data.nonce,t,flow:resetFlow,
                 disabled:saving || state.status === 'selecting' || !!locked, update:()=>{refreshCatalog();bump()},lock:lockReset,warn:()=>setError('unknown')}),
               row && !active && tab !== 'other' && info(t('preview')),

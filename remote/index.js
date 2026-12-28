@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { installSearch } from './search.js'
+import { publicCode } from './search-policy.js'
 import { installDefaults } from './defaults.js'
 import { installAgentPreferences, defaultLoad } from './agents.js'
 import { installRetries, trackSteps } from './retries.js'
@@ -64,9 +65,12 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
           return json({ error: 'reload' }, 403)
         }
         const body = await request.json().catch(() => null)
-        if (body?.action==='searchPolicy') {
-          try {return json({search:await agents.search.save(body.search,request.signal)})}
-          catch {return json({error:'searchFailed'},409)}
+        if (['searchPolicy','searchPrepare','searchTest'].includes(body?.action)) {
+          try {
+            if (body.action==='searchPrepare') return json({challenge:await agents.search.prepareTest(body.search,request.signal)})
+            if (body.action==='searchTest') return json({test:await agents.search.runTest(body.search,request.signal),search:agents.search.snapshot()})
+            return json({search:await agents.search.save(body.search,request.signal)})
+          } catch(error) {return json({error:'searchFailed',code:publicCode(error,request.signal)},409)}
         }
         if (body?.action==='mixed') {
           try { return json({mixed:await agents.mixed.save(body.mixed,request.signal)}) }
@@ -127,10 +131,13 @@ export function settingsRoute(ctx, config, bridge, remote, prefs, agents) {
         catch { catalogError = true }
       }
       const { state, ip, url, message, active, queued, limit, heavyActive, heavyQueued, lanes, restarts, restartAt } = bridge?.status(remote.accountLabel) ?? { state: 'disabled' }
+      // Quarantine of the preferences domain must not hide search diagnostics.
+      // Omit unreadable forms only from this view, never change enforcement.
+      const view=fn=>{try {return fn()} catch {return null}}
       return json({ ...config, nonce, state, ip, defaultModel:prefs?.get()??null, url: state === 'login' ? loginUrl(url) : undefined,
-        restarts,restartAt,recovery:remote.recovery?.()??null,mixed:agents?.mixed?.get(),
-        loadPolicy:agents?.load?.get()??defaultLoad, lanes:lanes??[],search:agents?.search?.snapshot(),
-        message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:agents?.get()??null,
+        restarts,restartAt,recovery:remote.recovery?.()??null,mixed:view(()=>agents?.mixed?.get()),
+        loadPolicy:view(()=>agents?.load?.get()??defaultLoad), lanes:lanes??[],search:agents?.search?.snapshot(),
+        message, active, queued, limit, heavyActive, heavyQueued, agentPolicy:view(()=>agents?.get()??null),
         accounts: state === 'connected' ? accounts : undefined, catalogError })
     },
   }

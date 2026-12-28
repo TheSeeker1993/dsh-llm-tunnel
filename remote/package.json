@@ -1,6 +1,6 @@
 {
   "name": "dsh-llm-remote",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "private": true,
   "type": "module",
   "description": "Unified local and remote model picker for DSH with a private Tailscale gateway.",
@@ -12,7 +12,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "adapter.js", "agents.js", "mixed.js", "routing.js", "profiles.js", "retries.js", "preflight.js", "client.js", "bridge.js", "supervisor.mjs", "search.mjs", "search.js", "defaults.js", "attachments.mjs", "dsh-llm-tunnel.exe", "THIRD_PARTY_NOTICES.txt", "UI-NOTICE.md", "licenses/*", "cordis.patch.yml", "locale/*.json", "icon.svg"],
+  "files": ["index.js", "adapter.js", "agents.js", "mixed.js", "routing.js", "profiles.js", "retries.js", "preflight.js", "client.js", "bridge.js", "supervisor.mjs", "search.mjs", "search.js", "search-policy.js", "search-check.js", "search-tool.js", "defaults.js", "attachments.mjs", "dsh-llm-tunnel.exe", "THIRD_PARTY_NOTICES.txt", "UI-NOTICE.md", "licenses/*", "cordis.patch.yml", "locale/*.json", "icon.svg"],
   "scripts": { "test": "node --check index.js && node --check client.js && node --test" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

@@ -14,7 +14,7 @@ try {
         $stand = ".tools/stand/$version"
         $legacy = $version.StartsWith('0.3.')
         if ($Install) {
-            $packages = @('agent','llm','storage-domain','web','tool-web','package-manifest','app-boot')
+            $packages = @('agent','llm','storage-domain','storage-json','web','tool-web','package-manifest','app-boot')
             $cordis = '4.2.1'
             if (!$legacy) {
                 $packages += @('agent-team','auxiliary-model','tool-subagent','tool-subagent-control','subagent','session')
@@ -34,10 +34,12 @@ try {
         if ($LASTEXITCODE) { throw 'Host smoke failed' }
         node shared/dsh-web-smoke.mjs $modules
         if ($LASTEXITCODE) { throw 'Web smoke failed' }
-        node --test shared/client.test.mjs
+        node shared/storage-smoke.mjs $modules "$target/dsh-llm-remote"
+        if ($LASTEXITCODE) { throw 'Storage smoke failed' }
+        $env:DSH_MODULES = $modules
+        node --test shared/client.test.mjs remote/search-tool.test.js
         if ($LASTEXITCODE) { throw 'Client tests failed' }
         if (!$legacy) {
-            $env:DSH_MODULES = $modules
             node --test remote/delegation.test.js
             if ($LASTEXITCODE) { throw 'Delegation failed' }
         }

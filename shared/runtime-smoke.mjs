@@ -133,9 +133,10 @@ async function host(role){
   await fiber.await()
   const path='/api/dsh-llm-'+role
   assert.ok(routes.has(path),`${role} did not register its settings route: state ${fiber.state}, missing: ${plugin.inject.filter(k=>!ctx.get(k))}, paths: ${[...routes.keys()]}`)
-  return {ctx,fiber,async status(query='',options){
+  return {ctx,fiber,async status(query='',options,expected=200){
     const res=await routes.get(path).fetch(new Request(`http://localhost${path}${query}`,options))
-    assert.equal(res.status,200);return res.json()
+    const body=await res.json()
+    assert.equal(res.status,expected,body.code);return body
   }}
 }
 // TeamService owns the projection reducer, board, permissions and event schema.
@@ -221,7 +222,13 @@ try {
   const ids=rows.map(row=>row.models[0].id)
   assert.notEqual(...ids)
   const route={provider:remote,model:ids[1]}
-  const agent={id:'local-private-worker',session:{requestContext:()=>route,seq:0,snapshotEvents:()=>[]},model:{current:()=>route}}
+  let maintenance=false
+  const agent={id:'local-private-worker',ctx:home.ctx,status:'idle',session:{header:{},requestContext:()=>route,seq:0,snapshotEvents:()=>[]},model:{current:()=>route},
+    runMaintenance(task){
+      if (maintenance) throw Error('busy')
+      maintenance=true
+      return task(new AbortController().signal).finally(()=>{maintenance=false})
+    }}
   const search=()=>{
     const exec={agent,name:'web_search',signal:AbortSignal.timeout(3000)}
     return home.ctx.waterfall('tools/execute',exec,()=>home.ctx.web.search({query:'synthetic',llmProvider:remote},exec.signal))
@@ -229,13 +236,49 @@ try {
   await assert.rejects(search(),/OFF/)
   const {search:policy,nonce}=await home.status('?searchCheck')
   assert.equal(policy.support,'OK')
-  await home.status('',{method:'POST',headers:{'content-type':'application/json','x-llm-remote':nonce},
-    body:JSON.stringify({action:'searchPolicy',search:{enabled:true,pinWeb:true,revision:policy.revision,webRevision:policy.webRevision}})})
+  const post=(action,search,expected,header=nonce)=>home.status('',{method:'POST',headers:{'content-type':'application/json','x-llm-remote':header},
+    body:JSON.stringify({action,search})},expected)
+  const saved=(await post('searchPolicy',{enabled:true,pinWeb:true,revision:policy.revision,webRevision:policy.webRevision})).search
+  assert.equal(saved.storage,'saved');assert.equal(saved.protocol,'gpt-search-v1')
   const registry=home.ctx.agents, original=registry.get
   registry.get=id=>id===agent.id?agent:original.call(registry,id)
   try {
     assert.equal((await search()).sources.length,1)
     assert.deepEqual(searchCalls,['chatgpt:B'])
+    const {ToolsService}=await load('@deepseek-ai/dsh-tools')
+    const {NativeToolRegistry}=await import(pathToFileURL(resolve(root,'@deepseek-ai/dsh-tools/lib/pipeline.js')))
+    const {applyWebSearchTool}=await load('@deepseek-ai/dsh-tool-web')
+    home.ctx.provide('systemPrompt',{tools(){},section(){},getSectionOrder:()=>1})
+    // As in the real host, tools belongs to a sibling fiber, not to root.
+    await (await home.ctx.plugin(ToolsService)).await()
+    home.ctx.tools.setRoot(new NativeToolRegistry())
+    applyWebSearchTool(home.ctx,10,10,800,30000,()=>false)
+    await home.ctx.parallel('agent/created',{agent})
+    const input={sessionId:agent.id,model:ids[1],binding:grants[1],revision:saved.revision}
+    const prepare=async()=> (await post('searchPrepare',input)).challenge
+    await post('searchPrepare',input,403,'wrong')
+    await post('searchPrepare',{...input,binding:grants[0]},409)
+    agent.status='running';await post('searchPrepare',input,409);agent.status='idle'
+    const stale=await prepare()
+    route.model=ids[0];await post('searchTest',{token:stale.token,confirmed:true},409);route.model=ids[1]
+    const declined=await prepare()
+    await post('searchTest',{token:declined.token,confirmed:false},409)
+    await post('searchTest',{token:declined.token,confirmed:true},409)
+    const occupied=await prepare()
+    maintenance=true
+    assert.equal((await post('searchTest',{token:occupied.token,confirmed:true},409)).code,'BUSY')
+    maintenance=false
+    const {token,slot}=await prepare()
+    assert.equal(searchCalls.length,1)
+    const result=await post('searchTest',{token,confirmed:true})
+    assert.equal(maintenance,false)
+    assert.equal(slot,grants[1].slice(0,8));assert.equal(result.test.slot,slot)
+    assert.equal(result.test.completed,true);assert.equal(result.test.count,1)
+    assert.deepEqual(result.test.urls,['https://example.org/'])
+    assert.equal(JSON.stringify((await home.status()).search).includes('example.org'),false)
+    await post('searchTest',{token,confirmed:true},409)
+    assert.deepEqual(searchCalls,['chatgpt:B','chatgpt:B'])
+    console.log('Owner confirmation → DSH tools.execute → web_search → Remote → Gateway → synthetic slot: proof, stale selection and single use OK')
   } finally {registry.get=original}
   const request=(question,purpose)=>Array.fromAsync(home.ctx.llm.stream({provider:remote,model:ids[1],reasoningEffort:'high',purpose,
     signal:AbortSignal.timeout(5000),messages:[{role:'user',content:[{type:'text',text:question}]}]}))

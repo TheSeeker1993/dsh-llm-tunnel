@@ -14,7 +14,7 @@ function client(role = 'remote') {
   } } } }
   const marker = '    function TeamControls('
   vm.runInNewContext(source
-    .replace(marker, '    Object.assign(globalThis, {teamServices, useTeamActions, saveDefaultTeam, copy, primary, localLimits, pickerSelection})\n' + marker)
+    .replace(marker, '    Object.assign(globalThis, {teamServices, useTeamActions, saveDefaultTeam, copy, primary, localLimits, pickerSelection, searchState, searchAction})\n' + marker)
     .replace('    function Editor(', '    globalThis.searchGrant = searchGrant\n    function Editor('), ctx)
   return ctx
 }
@@ -30,6 +30,43 @@ function fixture() {
     setSaving() {}, setError: e => errors.push(e), t:k => k }
   return {api, props, session, listed, projections, writes, errors, actions: () => api.useTeamActions(props)}
 }
+
+test('GPT Search indicator tracks the selected slot, not just another ready subscription',()=>{
+  const {searchState}=client(), account={provider:'chatgpt-session',search:{binding:'b'.repeat(64)}}
+  const policy={protocol:'gpt-search-v1',registered:true,connected:true,selected:'llm-tunnel-chatgpt',storage:'saved',enabled:true,support:'OK'}
+  assert.equal(searchState(policy,account).on,true)
+  for(const patch of [{enabled:false},{registered:false},{connected:false},{protocol:null},{storage:'pending'},{storage:'read-error'},{selected:'other'}]) {
+    assert.equal(searchState({...policy,...patch},account).on,false)
+  }
+  const revoked=searchState(policy,{...account,search:{error:'REVOKED'}})
+  assert.equal(revoked.on,false);assert.equal(revoked.support,'REVOKED')
+})
+
+test('profile consent and verified readback are required; test search has a separate confirmation',async()=>{
+  const api=client(),seen=[],signal=new AbortController().signal
+  const search={enabled:false,storage:'missing',revision:'initial',selected:'llm-tunnel-chatgpt'}
+  const saved={...search,enabled:true,storage:'saved',revision:'changed'}
+  const props={data:{nonce:'n',search},t:k=>k,sessionId:'chat',model:'m',account:{label:'A',provider:'chatgpt-session',search:{binding:'a'.repeat(64)}}}
+  let stale=false
+  api.fetch=async (path,options)=>{
+    assert.equal(path,'api/dsh-llm-remote')
+    const body=options.body && JSON.parse(options.body)
+    seen.push(body?.action??'GET')
+    if (body) assert.equal(options.headers['x-llm-remote'],'n')
+    if (body?.action==='searchTest') assert.deepEqual(body.search,{confirmed:true,token:'once'})
+    return Response.json({nonce:'n',search:stale && !body?search:saved,challenge:{slot:'aaaaaaaa',query:'test',token:'once'},test:{slot:'aaaaaaaa',completed:true}})
+  }
+  api.window.confirm=()=>false
+  await api.searchAction('toggle',props,signal);assert.equal(seen.length,0)
+  api.window.confirm=()=>true
+  assert.equal((await api.searchAction('toggle',props,signal)).search.enabled,true)
+  assert.deepEqual(seen,['searchPolicy','GET'])
+  stale=true;await assert.rejects(api.searchAction('toggle',props,signal),{code:'STALE'})
+  props.data.search=saved;seen.length=0;api.window.confirm=()=>false
+  await api.searchAction('test',props,signal);assert.deepEqual(seen,['searchPrepare'])
+  api.window.confirm=message=>message.includes('#aaaaaaaa')
+  await api.searchAction('test',props,signal);assert.deepEqual(seen,['searchPrepare','searchPrepare','searchTest'])
+})
 
 test('gateway search retains only valid grants and turns off on unpair, uncheck or replacement of a slot', () => {
   const {searchGrant} = client('gateway')

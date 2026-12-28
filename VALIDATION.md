@@ -1,4 +1,4 @@
-# Проверка LLM Tunnel 1.10.1
+# Проверка LLM Tunnel 1.10.2
 
 ## Воспроизведение
 
@@ -23,11 +23,14 @@ foreach ($test in 'shared/compatibility.cjs','shared/runtime-smoke.mjs','shared/
 }
 & $env:DSH_NODE_EXECUTABLE shared/multi-account-smoke.mjs $env:LLM_TUNNEL_MA_DIR | Out-String
 if ($LASTEXITCODE) { throw 'Multi-Account' }
-& $env:DSH_NODE_EXECUTABLE .tools/ma0522/scripts/smoke-slot-search.mjs gateway/search.js 1.10.1 | Out-String
+& $env:DSH_NODE_EXECUTABLE .tools/ma0522/scripts/smoke-slot-search.mjs gateway/search.js 1.10.2 | Out-String
 if ($LASTEXITCODE) { throw 'Slot search' }
 ```
 
 ## Покрытие и границы
+
+- `shared/storage-smoke.mjs` открывает реальные StorageDomain и StorageJson в изолированных каталогах и отдельных процессах. Для проверки перехода укажите третьим аргументом папку распакованного Remote 1.10.1: `node shared/storage-smoke.mjs .tools/stand/0.4.0-rc.1/node_modules remote dist/github-1.10.1/dsh-llm-remote`. Проверены запись, холодный старт, повторное подключение, отказ записи, отзыв, повреждение и восстановление незавершённой настройки. Физическая перезагрузка компьютера не моделируется.
+- В `shared/runtime-smoke.mjs` тестовая кнопка проверяется начиная с API подтверждения, через штатные ToolsService, NativeToolRegistry и WebRuntime по обоим JS-мостам до имитации `chatgptSlotSearch` и обратно. Смена слота, занятость агента, неверный nonce, отмена подтверждения и повторное использование билета не приводят к поиску. Проверки клиентских действий и подтверждения выполняются отдельно в `shared/client.test.mjs`.
 
 - Установленный Desktop: Cordis 4.3.0, pi-ai 1.11.0. Нативный `evaluatePluginCompatibility` проверяет обе границы, релизы и prerelease, без исключений. Манифест самой Multi-Account 0.5.22 заканчивает ветку 0.3 на 0.3.4, а не на 0.3.5. Стенд 0.3.0-rc.5 проверяет Tunnel, не все комбинации версий.
 - Два `LlmRuntime`, оба плагина и оба JS-моста, имитация каналов на границе helper. Проверены выбор слота, параллельность, отключение, восстановление, отмена и выгрузка. Go тестируется отдельно. Не выполнялись вход в Tailscale, сон реального ПК и проверка канала через интернет.
